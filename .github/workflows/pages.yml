@@ -1,0 +1,40 @@
+name: Pages
+
+# Публикует site/ на GitHub Pages. Запускается вручную или при изменении сайта.
+# Требует: репозиторий публичный (Pages на приватных репозиториях GitHub Free нет)
+# и включённый источник Pages = GitHub Actions в настройках репозитория.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          # Установщик на 1,7 ГБ здесь не лежит: GitHub Pages не отдаёт
+          # файлы такого размера (лимит сайта 1 ГБ, файла — 100 МБ).
+          # Он публикуется как asset релиза, ссылки в index.html ведут туда.
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
