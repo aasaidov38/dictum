@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Собирает установщик Dictum (Inno Setup) из готового пакета dist\dictum.
 .DESCRIPTION
@@ -43,12 +43,15 @@ $version = (Select-String -LiteralPath (Join-Path $root 'dictum\__init__.py') `
 function Find-Iscc {
     if ($Iscc) { return $Iscc }
     if ($env:DICTUM_ISCC) { return $env:DICTUM_ISCC }
+    # Настоящая установка важнее портативной распаковки: у распакованных
+    # innoextract'ом файлов компилятор работает, а собранный им установщик
+    # не запускается (проверено, код выхода 1 без окна).
     $candidates = @(
-        (Join-Path $root '.dev\tools\inno\app\ISCC.exe'),
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
         "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
-        "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+        "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+        (Join-Path $root '.dev\tools\inno\app\ISCC.exe')
     )
     foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
     throw 'Не найден ISCC.exe (Inno Setup). Укажите -Iscc или переменную DICTUM_ISCC. Скачать: https://jrsoftware.org/isdl.php'

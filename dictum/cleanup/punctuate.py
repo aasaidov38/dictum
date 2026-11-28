@@ -136,6 +136,11 @@ def _load(*, local_only: bool = True) -> _Sbert:
             f"модель пунктуации {MODEL_REPO} не загрузилась ({type(e).__name__}: {e}); "
             "скачайте её один раз: python -m dictum.cleanup.punctuate --download"
         ) from e
+    # Важно: модель опубликована в fp16 (так записано в config.json), и на CPU
+    # fp16-умножения матриц эмулируются — одна фраза считается 0,8 с вместо
+    # 0,35 с в float32. Приводить к float32 сознательно не стали: выигрыш
+    # 0,47 с стоит 800 МБ постоянной памяти, а диктовка живёт в лотке весь день.
+    # Замеры и другие варианты (int8: 0,16 с, но теряются запятые) — PACKAGING.md.
     mdl.eval()
     torch.set_grad_enabled(False)
     return _Sbert(tok, mdl, torch)

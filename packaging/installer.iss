@@ -144,6 +144,11 @@ begin
     DataDir := ExpandConstant('{app}\data');
     if DirExists(DataDir) then
     begin
+      { В тихом режиме не спрашиваем и данные не трогаем: молча удалить 1,7 ГБ
+        моделей и настройки — худший из возможных исходов. Пусть удаляют руками
+        или запускают удаление с окнами. }
+      if UninstallSilent then
+        Exit;
       if MsgBox(CustomMessage('DataQuestion'), mbConfirmation, MB_YESNO) = IDYES then
         DelTree(DataDir, True, True, True)
       else
