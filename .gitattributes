@@ -1,0 +1,18 @@
+# Единые переводы строк: в репозитории LF, на диске как принято в системе.
+* text=auto eol=lf
+
+# Windows-скрипты не переносят LF: cmd.exe ломается на них.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Данные и модели — двоичные, никаких преобразований.
+*.wav binary
+*.mp3 binary
+*.onnx binary
+*.bin binary
+*.ckpt binary
+*.safetensors binary
+*.png binary
+*.ico binary
+*.zip binary

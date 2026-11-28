@@ -1,0 +1,234 @@
+"""Пайплайн: правила → (при необходимости) LLM → проверка → готовый текст."""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+
+from . import config as cfg_mod
+from .cleanup import guard, postformat, prompt, punctuate, router, rules
+from .providers import ChainResult, Profile, ProviderError, _request
+
+
+@dataclass
+class Result:
+    raw: str
+    text: str
+    level: str = "rules"
+    provider_id: str = ""
+    model: str = ""
+    guard_ok: bool = True
+    guard_reason: str = ""
+    notes: list[str] = field(default_factory=list)
+    attempts: list[tuple[str, str]] = field(default_factory=list)
+    punct_ms: float = 0.0
+    punctuated: bool = False
+    rules_ms: float = 0.0
+    llm_ms: float = 0.0
+
+    @property
+    def total_ms(self) -> float:
+        return round(self.punct_ms + self.rules_ms + self.llm_ms, 1)
+
+    def as_dict(self) -> dict:
+        return {
+            "raw": self.raw,
+            "text": self.text,
+            "level": self.level,
+            "provider": self.provider_id,
+            "model": self.model,
+            "guard_ok": self.guard_ok,
+            "guard_reason": self.guard_reason,
+            "notes": self.notes,
+            "punctuated": self.punctuated,
+            "ms": {"punct": round(self.punct_ms, 1), "rules": round(self.rules_ms, 1), "llm": round(self.llm_ms, 1), "total": self.total_ms},
+        }
+
+
+def process(
+    raw: str,
+    cfg: dict | None = None,
+    *,
+    use_llm: bool = True,
+    app: str | None = None,
+    terms: list[str] | None = None,
+    style: str | None = None,
+    screen_context: str | None = None,
+) -> Result:
+    """Главная функция: сырая расшифровка -> готовый текст."""
+    cfg = cfg if cfg is not None else cfg_mod.load()
+    raw = (raw or "").strip()
+    res = Result(raw=raw, text="")
+    if not raw:
+        return res
+
+    # Локальная пунктуация до правил: для текста без разметки (GigaAM) она снимает
+    # повод звать LLM. Уже размеченный текст (Whisper) модель не видит.
+    mode = str(cfg.get("cleanup", {}).get("punctuate", "auto"))
+    work = raw
+    pr = punctuate.apply(raw, mode)
+    if pr.applied:
+        work, res.punctuated, res.punct_ms = pr.text, True, pr.ms
+    if pr.note and mode != "off":
+        res.notes.append(pr.note)
+
+    t0 = time.perf_counter()
+    stats = rules.CleanStats()
+    rules_text = rules.clean(work, stats=stats)
+    res.rules_ms = (time.perf_counter() - t0) * 1000
+    res.notes.extend(stats.notes)
+
+    try:
+        if _try_llm(work, rules_text, cfg, res, use_llm=use_llm, app=app, terms=terms,
+                    style=style, screen_context=screen_context, guard_raw=raw,
+                    rules_cut=stats.removed_corrections > 0):
+            return res
+    except Exception as e:
+        res.notes.append(f"сбой LLM ({type(e).__name__}) — остались на правилах")
+
+    res.level = "rules"
+    res.text = _fix_terms(_safe_rules(work, rules_text, res), cfg)
+    return res
+
+
+def _fix_terms(text: str, cfg: dict) -> str:
+    """Пользовательский словарь замен: «конфик» -> «конфиг», «жиры» -> «Jira».
+
+    Распознаватель не знает терминов проекта, а словарь знает. Замены делаются
+    по целым словам, чтобы не портить «конфигурацию».
+    """
+    fixes = cfg.get("cleanup", {}).get("fixes") or {}
+    if not fixes:
+        return text
+    for wrong, right in fixes.items():
+        wrong = str(wrong or "").strip()
+        if not wrong:
+            continue
+        pattern = rf"(?<![\w-]){re.escape(wrong)}(?![\w-])"
+        text = re.sub(pattern, str(right), text, flags=re.IGNORECASE)
+    return text
+
+
+def _try_llm(raw: str, rules_text: str, cfg: dict, res: Result, *, use_llm: bool,
+             app: str | None, terms: list[str] | None, style: str | None,
+             screen_context: str | None, guard_raw: str | None = None,
+             rules_cut: bool = False) -> bool:
+    chain = cfg_mod.chain(cfg, "cleanup") if use_llm and cfg["cleanup"].get("enabled", True) else []
+    decision = router.decide(raw, llm_available=bool(chain))
+    protect = False
+    if chain and res.punctuated and rules_cut and guard_raw is not None:
+        # Правило «не X, а Y» срабатывает только при запятой, то есть на размеченном
+        # тексте. Раньше для GigaAM такую оговорку решала LLM; пунктуация не должна
+        # отдавать её правилам, которые просто вырезают кусок («не сегодня, а завтра»).
+        orig = router.decide(guard_raw, llm_available=True)
+        if orig.corrections or orig.bare_correction:
+            decision, protect = orig, True
+            res.notes.append("оговорка вырезана правилами после пунктуации — решает LLM")
+    res.notes.append(f"маршрут: {decision.reason}")
+
+    if decision.level == "rules" or not chain:
+        return False
+
+    # Правила уже справились: оставшихся проблем нет — не тратим вызов и время.
+    if not protect and decision.level != "llm_full" and not router.needs_llm(raw, rules_text):
+        res.notes.append("правила справились — LLM не понадобилась")
+        return False
+
+    system = prompt.SYSTEM_TIGHT if decision.level == "llm_tight" else prompt.SYSTEM_EDITOR
+    user = prompt.build_user(raw, app=app, terms=terms or cfg["cleanup"].get("terms"), style=style,
+                             screen_context=screen_context)
+
+    t1 = time.perf_counter()
+    try:
+        chain_result = complete_chain(chain, system, user, max_tokens=max(400, int(len(raw) * 0.8)))
+    finally:
+        res.llm_ms = (time.perf_counter() - t1) * 1000
+    res.attempts = chain_result.attempts
+
+    if not chain_result.ok:
+        res.notes.append("LLM недоступна — остались на правилах")
+        return False
+
+    # Самокоррекция законно сокращает текст втрое — в этом случае длину не проверяем.
+    check = guard.check(guard_raw if guard_raw is not None else raw, chain_result.text, min_ratio=0.2 if decision.corrections else 0.45)
+    if check.ok:
+        res.text = _fix_terms(postformat.polish(chain_result.text), cfg)
+        res.provider_id = chain_result.provider_id
+        res.model = chain_result.model
+        res.level = decision.level
+        return True
+
+    res.guard_ok = False
+    res.guard_reason = check.reason
+    res.notes.append(f"ответ LLM отбракован: {check.reason}")
+    return False
+
+
+def complete_chain(profiles: list[Profile], system: str, user: str, *, max_tokens: int) -> ChainResult:
+    # Проверяем причину завершения до извлечения текста из ответа провайдера.
+    result = ChainResult()
+    for p in profiles:
+        for attempt in range(2):
+            try:
+                text = _complete(p, system, user, max_tokens)
+                if text is None:
+                    result.attempts.append((p.id, "ответ усечён по лимиту токенов"))
+                    return result
+                if not text:
+                    raise ProviderError("пустой ответ модели", retryable=True)
+                result.text = text
+                result.provider_id = p.id
+                result.model = p.model
+                return result
+            except ProviderError as e:
+                result.attempts.append((p.id, str(e)))
+                if e.retryable and attempt == 0:
+                    time.sleep(1.0)
+                    continue
+                break
+    return result
+
+
+def _complete(p: Profile, system: str, user: str, max_tokens: int) -> str | None:
+    if not p.base_url:
+        raise ProviderError("не задан base_url")
+    if not p.api_key and "localhost" not in p.base_url and "127.0.0.1" not in p.base_url:
+        raise ProviderError("не задан API-ключ")
+
+    payload = {
+        "model": p.model,
+        "max_tokens": max_tokens,
+        "temperature": 0.2,
+        "messages": [{"role": "user", "content": user}],
+    }
+    if p.kind == "anthropic":
+        payload["system"] = system
+        data = _request(p, "POST", "/v1/messages", payload)
+        if data.get("stop_reason") == "max_tokens":
+            return None
+        blocks = data.get("content") or []
+        return "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
+    payload["messages"].insert(0, {"role": "system", "content": system})
+    data = _request(p, "POST", "/chat/completions", payload)
+    choice = data["choices"][0]
+    if choice.get("finish_reason") == "length":
+        return None
+    return (choice["message"]["content"] or "").strip()
+
+
+def _safe_rules(raw: str, rules_text: str, res: Result) -> str:
+    """Правила тоже могут случайно съесть число — тогда отдаём сырой текст.
+
+    Длину здесь почти не проверяем: самокоррекция законно сокращает фразу
+    втрое, и отбраковывать такой результат нельзя.
+    """
+    check = guard.check(raw, rules_text, min_ratio=0.15)
+    if not check.ok:
+        res.guard_ok = False
+        res.guard_reason = check.reason
+        res.notes.append(f"правила отбракованы ({check.reason}) — отдан сырой текст")
+        return raw
+    return rules_text
+
+

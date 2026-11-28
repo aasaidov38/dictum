@@ -1,0 +1,647 @@
+"""Фоновая диктовка целиком: клавиша -> микрофон -> текст -> чистка -> вставка.
+
+Запуск:
+    python -m dictum.daemon serve        # слушать горячую клавишу
+    python -m dictum.daemon once 3       # записать 3 секунды и показать результат
+    python -m dictum.daemon file a.wav    # прогнать готовый файл, без микрофона
+    python -m dictum.daemon devices      # список микрофонов
+    python -m dictum.daemon tray-check   # проверить, добавляется ли значок в трей
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import logging
+import queue
+import sys
+import threading
+import time
+from ctypes import wintypes
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from . import audio, insert, pipeline
+from . import config as cfg_mod
+from .hotkey import HotkeyListener, HotkeyPoller, HotkeySpec
+from .stt import AutoEngine, EngineError
+from .stt import build as build_engine
+
+LOG = logging.getLogger("dictum")
+
+APP_STYLES = {
+    "terminal": ("cmd", "powershell", "windows terminal", "терминал", "mintty", "conhost", "pty"),
+    "code": ("visual studio", "vscode", "pycharm", "intellij", "sublime", "notepad++", "cursor"),
+}
+
+
+# --- мелкие помощники -----------------------------------------------------
+
+def _beep(kind: str, enabled: bool = True) -> None:
+    """Короткие сигналы: не отвлекают, но понятно, что запись идёт."""
+    if not enabled:
+        return
+    try:
+        import winsound
+
+        if kind == "start":
+            winsound.Beep(1400, 25)
+        elif kind == "stop":
+            winsound.Beep(950, 25)
+        elif kind == "error":
+            winsound.Beep(320, 140)
+    except Exception:  # noqa: BLE001 - звук не должен ломать диктовку
+        pass
+
+
+def setup_logging(verbose: bool = False) -> None:
+    path = cfg_mod.config_dir() / "dictum.log"
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
+    root = logging.getLogger()
+    # Свои сообщения — подробно, чужие библиотеки — только предупреждения:
+    # иначе журнал тонет в отладке HTTP и загрузки моделей.
+    root.setLevel(logging.INFO)
+    logging.getLogger("dictum").setLevel(logging.DEBUG if verbose else logging.INFO)
+    for noisy in ("httpx", "httpcore", "urllib3", "huggingface_hub", "faster_whisper", "filelock"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    if not any(isinstance(h, logging.FileHandler) for h in root.handlers):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fh = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+            fh.setFormatter(fmt)
+            root.addHandler(fh)
+        except OSError as e:
+            # Журнал — удобство, а не условие работы: без него диктовка живёт.
+            print(f"журнал недоступен ({e}), пишу только в консоль")
+    console = next((h for h in root.handlers
+                    if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)), None)
+    if console is None:
+        sh = logging.StreamHandler(sys.stdout)
+        sh.setFormatter(fmt)
+        sh.setLevel(logging.DEBUG if verbose else logging.WARNING)
+        root.addHandler(sh)
+    else:
+        console.setLevel(logging.DEBUG if verbose else logging.WARNING)
+
+
+def style_for(cfg: dict, title: str) -> tuple[str, str]:
+    """Определяет профиль чистки по заголовку активного окна."""
+    low = (title or "").lower()
+    for name, keys in APP_STYLES.items():
+        if any(k in low for k in keys):
+            style = cfg.get("cleanup", {}).get("per_app", {}).get(name, {}).get("style", "")
+            return name, style
+    return "", ""
+
+
+# --- основная служба ------------------------------------------------------
+
+class DictationDaemon:
+    def __init__(self, cfg: dict | None = None, *, dry: bool = False) -> None:
+        self.cfg = cfg if cfg is not None else cfg_mod.load()
+        self.dry = dry
+        self.engine = build_engine(self.cfg)
+        self.recorder = audio.Recorder(
+            device=cfg_mod.input_device(self.cfg),
+            sample_rate=None,
+            stream_idle_s=float(self.cfg.get("ui", {}).get("stream_idle_s", 30)),
+        )
+        self.queue: queue.Queue[tuple[audio.Clip, int, str]] = queue.Queue(maxsize=3)
+        self._recording = False
+        self._discard = False
+        self._stop_ts = 0.0
+        self._worker: threading.Thread | None = None
+        self._hotkey: HotkeyListener | HotkeyPoller | None = None
+        self._hotkey_lock = threading.Lock()
+        self.ui = None  # UiBridge или None; сюда демон шлёт события через post()
+        self._ui_capture = False
+        self._level_stop: threading.Event | None = None
+        self.min_ms = int(self.cfg.get("ui", {}).get("min_utterance_ms", 300))
+
+    # --- жизненный цикл ---------------------------------------------------
+
+    def warmup(self) -> None:
+        threading.Thread(target=self._warmup, daemon=True).start()
+
+    def _warmup(self) -> None:
+        t0 = time.perf_counter()
+        try:
+            self.engine.warmup()  # noqa: SLF001 - у движков это часть контракта
+            LOG.info("движок готов: %s за %.1f с", getattr(self.engine, "describe", lambda: self.engine.name)(),
+                     time.perf_counter() - t0)
+        except Exception as e:  # noqa: BLE001
+            LOG.error("движок не поднялся: %s", e)
+        # Модель пунктуации весит сотни мегабайт: грузим её заранее, иначе
+        # первая диктовка после старта ждёт десять секунд.
+        try:
+            from .cleanup import punctuate
+
+            mode = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
+            if mode != "off":
+                t1 = time.perf_counter()
+                thread = punctuate.prefetch()
+                if hasattr(thread, "join"):
+                    thread.join()
+                state = "готова" if punctuate.is_available() else "недоступна"
+                LOG.info("пунктуация %s за %.1f с", state, time.perf_counter() - t1)
+        except Exception as e:  # noqa: BLE001 - без пунктуации диктовка работает
+            LOG.warning("пунктуация не поднялась: %s", e)
+
+    def _beep(self, kind: str) -> None:
+        _beep(kind, bool(self.cfg.get("ui", {}).get("sounds", True)))
+
+    def _emit(self, event: dict) -> None:
+        ui = self.ui
+        if ui is None:
+            return
+        try:
+            ui.post(event)
+        except Exception as e:  # noqa: BLE001 - интерфейс не должен ломать диктовку
+            LOG.debug("событие UI не доставлено: %s", e)
+
+    def _watchdog(self) -> None:
+        """Тикает автомат хука: окно второго тапа и таймаут. Poller тикает сам."""
+        while True:
+            time.sleep(0.1)
+            hotkey = self._hotkey
+            if isinstance(hotkey, HotkeyListener):
+                try:
+                    hotkey.poll()
+                except Exception:  # noqa: BLE001
+                    LOG.exception("сбой сторожа клавиши")
+
+    def _build_hotkey(self) -> tuple[HotkeySpec, HotkeyListener | HotkeyPoller]:
+        cfg_ui = self.cfg.get("ui", {})
+        spec = HotkeySpec.parse(
+            cfg_ui.get("hotkey") or "ctrl_r",
+            mode=cfg_ui.get("mode", "auto"),
+            max_hold_s=float(cfg_ui.get("max_hold_s", 120)),
+            tap_ms=int(cfg_ui.get("tap_ms", 350)),
+            double_tap_ms=int(cfg_ui.get("double_tap_ms", 450)),
+        )
+        if cfg_ui.get("hotkey_backend") == "hook":
+            hotkey = HotkeyListener(
+                spec, self.on_start, self.on_stop, self.on_cancel, on_latch=self.on_latch
+            )
+        else:
+            hotkey = HotkeyPoller(
+                spec, self.on_start, self.on_stop, self.on_cancel,
+                ignore=lambda: insert.is_inserting() or self._ui_capture,
+                on_latch=self.on_latch,
+            )
+        return spec, hotkey
+
+    def reload_hotkey(self) -> None:
+        """Пересобирает горячую клавишу из self.cfg (после сохранения настроек)."""
+        with self._hotkey_lock:
+            old = self._hotkey
+            if old is not None:
+                old.stop()
+            if self._recording:
+                self.on_cancel()
+            spec, self._hotkey = self._build_hotkey()
+            self._hotkey.start()
+        LOG.info("клавиша применена: %s (%s)", "+".join(spec.keys), spec.mode)
+
+    def start(self) -> None:
+        cfg_ui = self.cfg.get("ui", {})
+        self._worker = threading.Thread(target=self._work_loop, daemon=True)
+        self._worker.start()
+        with self._hotkey_lock:
+            spec, self._hotkey = self._build_hotkey()
+            self._hotkey.start()
+        threading.Thread(target=self._watchdog, daemon=True).start()
+        self.warmup()
+        LOG.info(
+            "готов: клавиша %s (%s), движок %s, вставка %s",
+            "+".join(spec.keys), spec.mode, getattr(self.engine, "describe", lambda: self.engine.name)(),
+            cfg_ui.get("insert_mode", "auto"),
+        )
+
+    def _start_ui(self, quit_event: threading.Event):  # noqa: ANN202
+        """Поднимает UI-мост; None — тихий режим (UI выключен или не запустился)."""
+        cfg_ui = self.cfg.get("ui", {})
+        if not (cfg_ui.get("tray") or cfg_ui.get("overlay")):
+            return None
+        try:
+            from dictum.ui import UiActions, UiBridge  # ленивый импорт: ядро живёт и без пакета
+
+            def on_save(cfg: dict) -> None:
+                cfg_mod.save(cfg)
+                self.cfg = cfg
+                self.min_ms = int(cfg.get("ui", {}).get("min_utterance_ms", 300))
+                self.reload_hotkey()
+                self._emit({"type": "config", "cfg": cfg})
+
+            def on_capture(value: bool) -> None:
+                self._ui_capture = bool(value)
+
+            def on_test_mic() -> None:
+                LOG.info("проверка микрофона: уровень %.2f (во время записи)", self.recorder.level)
+
+            actions = UiActions(
+                on_quit=quit_event.set, on_save=on_save, on_capture=on_capture, on_test_mic=on_test_mic
+            )
+            return UiBridge(self.cfg, actions)
+        except Exception:  # noqa: BLE001
+            LOG.exception("интерфейс не запустился, работаю в тихом режиме")
+            return None
+
+    def run_forever(self, ui: bool = True) -> int:
+        quit_event = threading.Event()
+        try:
+            self.start()
+            bridge = self._start_ui(quit_event) if ui else None
+            if bridge is not None:
+                self.ui = bridge
+                # Выход из трея: будим главный поток, он стоит в bridge.start().
+                threading.Thread(
+                    target=lambda: (quit_event.wait(), bridge.stop()), daemon=True
+                ).start()
+                try:
+                    bridge.start()  # блокирует главный поток (tkinter mainloop)
+                except Exception:  # noqa: BLE001
+                    LOG.exception("интерфейс упал, продолжаю в тихом режиме")
+                    self.ui = None
+                else:
+                    return 0  # окно закрыто или пришёл quit — выходим
+            quit_event.wait()  # тихий режим: живём до Ctrl+C или выхода
+        except KeyboardInterrupt:
+            LOG.info("остановлено пользователем")
+        finally:
+            self._level_stop_set()
+            try:
+                with self._hotkey_lock:
+                    if self._hotkey:
+                        self._hotkey.stop()
+            finally:
+                self.recorder.close()
+        return 0
+
+    # --- события клавиши --------------------------------------------------
+
+    def _level_stop_set(self) -> None:
+        ev, self._level_stop = self._level_stop, None
+        if ev is not None:
+            ev.set()
+
+    def _level_loop(self, stop: threading.Event) -> None:
+        while not stop.wait(0.04):
+            self._emit({"type": "level", "value": float(self.recorder.level)})
+
+    def on_start(self) -> None:
+        if self._recording:
+            return
+        # Вставка посылает Ctrl/Shift — это не нажатие пользователя.
+        if insert.is_inserting():
+            return
+        if self.queue.full():
+            LOG.warning("очередь занята — нажатие пропущено")
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "очередь занята"})
+            return
+        try:
+            self.recorder.start()
+        except Exception as e:  # noqa: BLE001
+            LOG.error("микрофон не открылся: %s", e)
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "микрофон не открылся"})
+            return
+        self._recording = True
+        self._discard = False
+        self._beep("start")
+        self._emit({"type": "state", "value": "listening"})
+        self._level_stop_set()
+        stop = self._level_stop = threading.Event()
+        threading.Thread(target=self._level_loop, args=(stop,), daemon=True).start()
+
+    def on_latch(self) -> None:
+        if self._recording:
+            self._emit({"type": "latch", "value": True})
+
+    def on_cancel(self) -> None:
+        if not self._recording:
+            return
+        self._discard = True
+        self._recording = False
+        self._level_stop_set()
+        clip = self.recorder.stop(tail_ms=0)
+        LOG.info("запись отменена (%d мс выброшено)", int(clip.duration_ms))
+        self._beep("error")
+        self._emit({"type": "latch", "value": False})
+        self._emit({"type": "state", "value": "idle"})
+
+    def on_stop(self) -> None:
+        if not self._recording:
+            return
+        hwnd, title = insert.foreground_window()
+        self._recording = False
+        self._level_stop_set()
+        self._emit({"type": "latch", "value": False})
+        clip = self.recorder.stop()
+        self._stop_ts = time.monotonic()
+        if self._discard:
+            self._emit({"type": "state", "value": "idle"})
+            return
+        if clip.duration_ms < self.min_ms:
+            LOG.info("слишком коротко (%d мс) — пропуск", int(clip.duration_ms))
+            self._emit({"type": "state", "value": "idle"})
+            return
+        if clip.peak < 0.002:
+            LOG.warning("тишина в микрофоне — проверьте устройство %s", clip.sample_rate)
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "тишина в микрофоне"})
+            return
+        self._beep("stop")
+        try:
+            self.queue.put_nowait((clip, hwnd, title))
+        except queue.Full:
+            LOG.warning("очередь переполнена — фрагмент выброшен")
+            self._emit({"type": "state", "value": "error", "detail": "очередь переполнена"})
+
+    # --- обработка --------------------------------------------------------
+
+    def _work_loop(self) -> None:
+        while True:
+            clip, hwnd, title = self.queue.get()
+            try:
+                self.process_clip(clip, title, hwnd=hwnd)
+            except Exception:  # noqa: BLE001
+                LOG.exception("сбой обработки")
+                self._beep("error")
+                self._emit({"type": "state", "value": "error", "detail": "сбой обработки"})
+            finally:
+                self.queue.task_done()
+
+    def process_clip(self, clip: audio.Clip, title: str = "", *, hwnd: int | None = None) -> str:
+        t0 = time.perf_counter()
+        self._emit({"type": "state", "value": "processing"})
+        samples = audio.for_asr(clip)
+        if len(samples) < 160:
+            LOG.info("после обрезки пусто — пропуск")
+            self._emit({"type": "state", "value": "idle"})
+            return ""
+        audio_ms = round(len(samples) / audio.TARGET_SR * 1000)
+        tr = self._transcribe(samples)
+        if not tr.text.strip():
+            LOG.warning("распознано пусто (%.1f с записи, rms %.1f дБ)", audio_ms / 1000, audio.rms_db(samples))
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "речь не распознана"})
+            return ""
+
+        app, style = style_for(self.cfg, title)
+        res = pipeline.process(tr.text, self.cfg, app=app or None, style=style or None)
+        total = time.perf_counter() - t0
+
+        if self.dry:
+            print(f"[{res.level}] {res.text}")
+            self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
+            return res.text
+
+        self._deliver(res.text, hwnd, tr, res, audio_ms, total)
+        return res.text
+
+    def _transcribe(self, samples):  # noqa: ANN001, ANN202
+        """Распознаёт; при EngineError пересоздаёт движок и пробует ещё раз.
+
+        Повтор ровно один: вторая ошибка уходит наверх, запись не зацикливается.
+        """
+        try:
+            return self.engine.transcribe(samples, audio.TARGET_SR)
+        except EngineError as e:
+            LOG.warning("движок %s сломался посреди работы (%s), пересоздаю и повторяю один раз",
+                        getattr(self.engine, "name", "?"), e)
+        self._recover_engine()
+        return self.engine.transcribe(samples, audio.TARGET_SR)
+
+    def _recover_engine(self) -> None:
+        if isinstance(self.engine, AutoEngine):
+            self.engine.recover()  # следующий по цепочке
+        else:
+            self.engine = build_engine(self.cfg)  # явный выбор: тот же движок, но чистый
+
+    def _deliver(self, text: str, hwnd: int | None, tr, res, audio_ms: int, total: float) -> None:  # noqa: ANN001
+        ui = self.cfg.get("ui", {})
+        hwnd_now, _ = insert.foreground_window()
+        if hwnd is not None and hwnd_now != hwnd:
+            # Окно сменилось, пока шла обработка: вставлять вслепую нельзя.
+            insert.set_clipboard_text(text)
+            LOG.warning("окно сменилось, текст в буфере обмена")
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "окно сменилось"})
+            return
+        ok = insert.insert_text(
+            text,
+            mode=ui.get("insert_mode", "auto"),
+            paste_delay_ms=int(ui.get("paste_delay_ms", 150)),
+            trailing_space=bool(ui.get("trailing_space", True)),
+        )
+        LOG.info(
+            "%.1f с записи | распознано %.2f с | итого %.2f с | %s | %s",
+            audio_ms / 1000, tr.ms / 1000, total, res.level, "вставлено" if ok else "НЕ вставлено",
+        )
+        LOG.debug("сырое: %s", tr.text)
+        LOG.debug("готовое: %s", text)
+        if not ok:
+            insert.set_clipboard_text(text)
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "не вставлено, текст в буфере"})
+            return
+        self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
+
+
+# --- отдельные режимы для проверки ---------------------------------------
+
+def record_once(seconds: float, *, dry: bool = True) -> str:
+    cfg = cfg_mod.load()
+    setup_logging()
+    daemon = DictationDaemon(cfg, dry=dry)
+    print(f"Говорите… запись {seconds:.1f} с")
+    try:
+        daemon.recorder.start()
+        time.sleep(seconds)
+        hwnd = None if dry else insert.foreground_window()[0]
+        clip = daemon.recorder.stop(tail_ms=0)
+    finally:
+        daemon.recorder.close()
+    print(f"записано {clip.duration_ms:.0f} мс, пик {clip.peak:.2f}")
+    if not dry:
+        daemon.warmup()
+        time.sleep(0.1)
+    return daemon.process_clip(clip, hwnd=hwnd)
+
+
+def process_file(path: str, *, engine_name: str | None = None) -> None:
+    cfg = cfg_mod.load()
+    if engine_name:
+        cfg["stt"]["engine"] = engine_name
+    samples, sr = audio.load_wav(path)
+    clip = audio.Clip(samples=samples, sample_rate=sr)
+    prepared = audio.for_asr(clip)
+    engine = build_engine(cfg)
+    tr = engine.transcribe(prepared, audio.TARGET_SR)
+    res = pipeline.process(tr.text, cfg)
+    print(f"движок: {getattr(engine, 'describe', lambda: engine.name)()}")
+    print(f"вход:    {tr.text}")
+    print(f"выход:  {res.text}")
+    print(f"время:  распознавание {tr.ms:.0f} мс на {tr.audio_ms:.0f} мс записи (x{tr.speed}), "
+          f"чистка {res.total_ms:.0f} мс ({res.level}, LLM {res.llm_ms:.0f} мс)")
+    for note in res.notes:
+        print(f"  · {note}")
+
+
+def show_devices() -> int:
+    for dev in audio.list_input_devices():
+        mark = "*" if dev["default"] else " "
+        print(f"{mark} [{dev['index']:>2}] {dev['name']}  ({dev['rate']} Гц, каналов {dev['channels']})")
+    return 0
+
+
+def _alert(text: str, title: str = "Dictum") -> None:
+    """Сообщение пользователю, когда консоли нет (оконная сборка).
+
+    Оконный exe не показывает stderr, поэтому единственный способ что-то
+    сказать — системное окно сообщения.
+    """
+    try:
+        print(text, file=sys.stderr)
+    except Exception:  # noqa: BLE001 - stderr в оконной сборке может быть None
+        pass
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x00000040)
+    except Exception:  # noqa: BLE001 - сообщение не должно мешать запуску
+        pass
+
+
+def tray_check(seconds: float = 15.0) -> int:
+    """Проверка значка в трее: печатает, приняла ли его оболочка.
+
+    Нужна, когда «приложение не запускается»: оконная сборка при отказе
+    Shell_NotifyIcon не показывает ничего, и причину иначе не увидеть.
+    """
+    from .ui.tray import Tray
+
+    print("создаю значок в области уведомлений…")
+    tray = Tray(lambda event: None, False, False)
+    time.sleep(3.0)
+    info = tray.diagnostics()
+    added = info.get("added")
+    if added:
+        print("значок добавлен: да")
+    elif added is False:
+        print("значок добавлен: НЕТ")
+        code = info.get("error")
+        if code:
+            try:
+                print(f"ошибка: код {code} — {ctypes.WinError(code).strerror}")
+            except Exception:  # noqa: BLE001
+                print(f"ошибка: код {code}")
+        print("частая причина: программа лежит в папке с мандатной меткой Low "
+              "(песочница, рабочий каталог агента) — Windows не пускает такой "
+              "процесс в панель задач. Скопируйте сборку в обычную папку.")
+    else:
+        print("значок добавлен: неизвестно (оболочка ещё не ответила)")
+    print("даже добавленный значок Windows 11 прячет под стрелкой «^» справа от часов")
+    if seconds > 0:
+        print(f"значок будет виден ещё {seconds:.0f} с")
+        time.sleep(seconds)
+    tray.close()
+    return 0 if added else 1
+
+
+def _serve(*, dry: bool, verbose: bool, ui: bool = True) -> int:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_mutex = kernel32.CreateMutexW
+    create_mutex.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    create_mutex.restype = wintypes.HANDLE
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
+    ctypes.set_last_error(0)
+    mutex = create_mutex(None, False, r"Local\Dictum.DictationDaemon")
+    error = ctypes.get_last_error()
+    if not mutex:
+        print(f"Не удалось создать мьютекс демона: {ctypes.WinError(error)}", file=sys.stderr)
+        return 1
+    try:
+        if error == 183:
+            # Уже запущен: просим работающий экземпляр показать окно настроек.
+            # Если он не ответил (другая версия, завис), говорим словами.
+            request = cfg_mod.config_dir() / "show-settings.request"
+            try:
+                request.parent.mkdir(parents=True, exist_ok=True)
+                request.write_text("1", encoding="utf-8")
+            except OSError:
+                request = None
+            if request is not None:
+                for _ in range(15):
+                    time.sleep(0.1)
+                    if not request.exists():
+                        print("Dictum уже запущен — открываю его окно настроек.", file=sys.stderr)
+                        return 0
+            _alert(
+                "Dictum уже запущен в этом сеансе Windows.\n\n"
+                "Значок приложения — в области уведомлений: на Windows 11 новые "
+                "значки прячутся под стрелкой «^». Если значка нет ни там, ни на "
+                "панели задач, закройте Dictum через диспетчер задач и запустите "
+                "ещё раз."
+            )
+            return 1
+        setup_logging(verbose=verbose)
+        cfg = cfg_mod.load()
+        # Путь к папке мог измениться: автозапуск должен вести на этот экземпляр.
+        from . import autostart
+
+        autostart.sync(cfg)
+        return DictationDaemon(cfg, dry=dry).run_forever(ui=ui)
+    finally:
+        close_handle(mutex)
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        pass
+    parser = argparse.ArgumentParser(prog="dictum.daemon", description="Dictum: диктовка в фоне")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("serve", help="слушать горячую клавишу")
+    p.add_argument("--dry", action="store_true", help="не вставлять, только печатать результат")
+    p.add_argument("--verbose", action="store_true", help="включить отладочный журнал")
+    p.add_argument("--no-ui", action="store_true", help="без трея и виджета (тихий режим)")
+
+    p = sub.add_parser("once", help="записать N секунд и показать результат")
+    p.add_argument("seconds", nargs="?", type=float, default=3.0)
+    p.add_argument("--insert", action="store_true", help="вставить в активное окно")
+
+    p = sub.add_parser("file", help="прогнать WAV-файл")
+    p.add_argument("path")
+    p.add_argument("--engine", default=None)
+
+    sub.add_parser("devices", help="список микрофонов")
+
+    p = sub.add_parser("tray-check", help="проверить, добавляется ли значок в трей")
+    p.add_argument("--seconds", type=float, default=15.0, help="сколько держать значок")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "serve":
+        return _serve(dry=args.dry, verbose=args.verbose, ui=not args.no_ui)
+    if args.cmd == "tray-check":
+        return tray_check(args.seconds)
+    if args.cmd == "once":
+        text = record_once(args.seconds, dry=not args.insert)
+        print(f"итог: {text}")
+        return 0 if text else 1
+    if args.cmd == "file":
+        setup_logging()
+        process_file(args.path, engine_name=args.engine)
+        return 0
+    if args.cmd == "devices":
+        return show_devices()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

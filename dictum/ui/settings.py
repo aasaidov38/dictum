@@ -1,0 +1,396 @@
+"""Окно настроек и временный захват горячей клавиши."""
+
+from __future__ import annotations
+
+import logging
+import tkinter as tk
+from copy import deepcopy
+from tkinter import ttk
+
+from . import theme as T
+from .keys import MODIFIERS, capture_key, display_name
+
+LOG = logging.getLogger(__name__)
+
+MODE_HINTS = {
+    "auto": "Держите клавишу, пока говорите, или нажмите дважды для режима без рук.",
+    "hold": "Говорите, пока клавиша нажата.",
+    "toggle": "Одно нажатие начинает запись, второе — останавливает.",
+}
+
+WIDGET_SIZES = {"compact": "Маленький", "normal": "Обычный"}
+
+
+class Settings:
+    def __init__(self, root, cfg, actions, on_close, quit_label=False):
+        from .. import autostart
+        from ..audio import list_input_devices
+        from ..config import input_device
+
+        self.cfg, self.actions, self.on_close = cfg, actions, on_close
+        self.hotkey = cfg["ui"].get("hotkey") or "ctrl_r"
+        self.capturing = False
+        self.held = []
+        self.pending = None
+        self.window = window = tk.Toplevel(root)
+        window.withdraw()
+        self.theme = theme = T.Theme(window)
+        self.scale = theme.scale
+        p = theme.p
+        window.title("Настройки Dictum")
+        window.configure(bg=T.PAGE)
+        window.resizable(False, False)
+        window.protocol("WM_DELETE_WINDOW", self.close)
+        theme.apply_ttk()
+        self._icon = T.app_icon()
+        if self._icon is not None:
+            try:
+                window.iconphoto(True, self._icon)
+            except tk.TclError:
+                pass
+
+        width = p(560)
+        page = p(T.PAGE_PAD)
+        # Жёлоб под полосу прокрутки держим постоянным: карточки не меняют ширину,
+        # когда полоса появляется, поэтому текст не переливается.
+        gutter = p(12)
+        card_w = width - 2 * page - 2 * gutter
+        inner_w = card_w - 2 * p(T.CARD_PAD)
+        self._width, self._card_w = width, card_w
+        self._viewport = 0
+        self._placed = False
+        self.cards = []
+        ui = cfg["ui"]
+
+        self._head = self._header(window)
+
+        # Кнопки прижаты к низу окна: прокручиваются только карточки.
+        self._foot = footer = tk.Frame(window, bg=T.PAGE)
+        footer.pack(side="bottom", fill="x", padx=page, pady=(p(8), p(10)))
+
+        # На маленьком экране или при крупном масштабе карточки не помещаются
+        # в рабочую область — тогда прокручивается только их список.
+        area = tk.Frame(window, bg=T.PAGE)
+        area.pack(fill="both", expand=True, padx=page, pady=(p(6), 0))
+        self.scroll = canvas = tk.Canvas(area, bg=T.PAGE, bd=0, highlightthickness=0,
+                                         width=card_w + 2 * gutter, height=p(200))
+        canvas.pack(side="left", fill="both", expand=True)
+        self.bar = ttk.Scrollbar(area, orient="vertical", command=canvas.yview,
+                                 style="Dictum.Vertical.TScrollbar")
+        self._bar_shown = False
+        canvas.configure(yscrollcommand=self._scrollbar_moved)
+        self.body = body = tk.Frame(canvas, bg=T.PAGE)
+        self._body_id = canvas.create_window((0, 0), window=body, anchor="n", width=card_w)
+        canvas.bind("<Configure>", self._centre_body)
+        window.bind("<MouseWheel>", self._wheel)
+        body.bind("<Configure>", lambda e: window.after_idle(self._fit))
+
+        def card(title):
+            c = T.Card(body, theme, card_w, title)
+            c.pack(pady=(0, p(T.CARD_GAP)))
+            self.cards.append(c)
+            return c.body
+
+        # --- Горячая клавиша ---
+        box = card("Горячая клавиша")
+        row = tk.Frame(box, bg=T.CARD)
+        row.pack(fill="x")
+        self.key_name = tk.StringVar(window, display_name(self.hotkey))
+        self.change = T.Button(row, theme, "Изменить…", self._begin_capture, outline=True, bg=T.CARD)
+        self.change.pack(side="right")
+        T.Chip(row, theme, self.key_name, inner_w - self.change.w - p(10)).pack(side="left")
+        # Строка подсказки появляется только с текстом: пустое место в карточке не копим.
+        self.hint = T.Hint(box, theme, wraplength=inner_w)
+
+        # --- Режим записи ---
+        box = card("Как включать запись")
+        self.mode = tk.StringVar(window, ui.get("mode", "auto"))
+        T.Segmented(box, theme, self.mode, (
+            ("auto", "Авто (удержание или двойное нажатие)"),
+            ("hold", "Удержание"),
+            ("toggle", "Переключатель"),
+        ), inner_w).pack()
+        self.mode_hint = theme.label(box, muted=True, wraplength=inner_w)
+        self.mode_hint.pack(fill="x", pady=(p(6), 0))
+        self.mode.trace_add("write", lambda *a: self._mode_changed())
+        self._mode_changed()
+
+        # --- Поведение ---
+        box = card("Поведение")
+        self.flags = {}
+        # Автозапуск — состояние реестра, а не только конфига: если запись
+        # удалили вручную, галочка не должна врать.
+        try:
+            autostart_on = autostart.enabled()
+        except OSError:
+            autostart_on = bool(ui.get("autostart", False))
+        for key, label in (("tray", "Значок в трее"), ("overlay", "Виджет на экране"),
+                           ("autostart", "Запускать при включении компьютера"),
+                           ("sounds", "Звуковые сигналы"), ("trailing_space", "Пробел после вставки")):
+            initial = autostart_on if key == "autostart" else ui.get(key, True)
+            self.flags[key] = var = tk.BooleanVar(window, initial)
+            line = tk.Frame(box, bg=T.CARD, cursor="hand2")
+            line.pack(fill="x", pady=p(2))
+            switch = T.Switch(line, theme, var)
+            switch.pack(side="right")
+            name = theme.label(line, label, cursor="hand2")
+            name.pack(side="left", fill="x", expand=True)
+            name.bind("<Button-1>", lambda e, s=switch: s.toggle())
+            line.bind("<Button-1>", lambda e, s=switch: s.toggle())
+
+        size_row = tk.Frame(box, bg=T.CARD)
+        size_row.pack(fill="x", pady=(p(8), 0))
+        size_row.columnconfigure(1, weight=1)
+        self.widget_size = self._choice(
+            size_row, 0, "Размер виджета", WIDGET_SIZES,
+            ui.get("widget_size") if ui.get("widget_size") in WIDGET_SIZES else "compact")
+        theme.label(box, "Пробел отделяет следующие слова от вставленной фразы.", muted=True,
+                    wraplength=inner_w).pack(fill="x", pady=(p(6), 0))
+
+        # --- Распознавание ---
+        selected = input_device(cfg)
+        microphones = {None: "Системный по умолчанию"}
+        try:
+            microphones.update({dev["index"]: f'{dev["name"]} [{dev["index"]}]'
+                                for dev in list_input_devices()})
+        except Exception:
+            self.hint.configure(text="Не удалось получить список микрофонов.")
+        if selected not in microphones:
+            microphones[selected] = f"Сохранённое устройство ({selected})"
+        box = tk.Frame(card("Распознавание"), bg=T.CARD)
+        box.pack(fill="x")
+        box.columnconfigure(1, weight=1)
+        self.mic = self._choice(box, 0, "Микрофон", microphones, selected)
+        self.insert = self._choice(box, 1, "Вставка", {
+            "auto": "Авто", "paste": "Вставка буфером", "type": "Посимвольно",
+        }, ui.get("insert_mode", "auto"))
+        self.punctuation = self._choice(box, 2, "Пунктуация", {
+            "auto": "Авто", "off": "Выключено",
+        }, cfg.get("cleanup", {}).get("punctuate", "auto"))
+
+        # --- Кнопки ---
+        T.Button(footer, theme, "Сохранить", self._save, primary=True).pack(side="right")
+        T.Button(footer, theme, "Отмена", self.close).pack(side="right", padx=(0, p(6)))
+        if actions.on_test_mic is not None:
+            T.Button(footer, theme, "Проверить микрофон", actions.on_test_mic,
+                     outline=True).pack(side="left")
+        if quit_label:
+            # Без трея у приложения нет другого способа выйти: кнопка нужна.
+            T.Button(footer, theme, "Выход", self._quit).pack(side="left", padx=(p(6), 0))
+
+        window.update_idletasks()
+        for c in self.cards:
+            c.sync()
+        window.update_idletasks()
+        self._fit()
+        # Карточка меняет высоту, когда появляется подсказка, — окно тянем за ней.
+        for c in self.cards:
+            c.bind("<Configure>", lambda e: window.after_idle(self._fit))
+        T.round_window_corners(window)
+        window.deiconify()
+
+    # --- геометрия окна ---------------------------------------------------
+
+    def _max_height(self) -> int:
+        """Предел высоты окна: рабочая область без панели задач."""
+        area = T.work_area()
+        if area:
+            return area[3] - area[1] - self.theme.p(8)
+        return int(self.window.winfo_screenheight() * 0.94)
+
+    def _fit(self):
+        """Подогнать окно под содержимое; если не влезает — оставить прокрутку."""
+        try:
+            for c in self.cards:
+                c.sync()
+            self.window.update_idletasks()
+            # Всё, кроме самих карточек: шапка, кнопки и отступы.
+            fixed = self.window.winfo_reqheight() - self.scroll.winfo_reqheight()
+            body_h = self.body.winfo_reqheight()
+            viewport = max(self.theme.p(80), min(body_h, self._max_height() - fixed))
+            if viewport != self._viewport:
+                self._viewport = viewport
+                self.scroll.configure(height=viewport)
+                self.window.update_idletasks()
+            height = fixed + viewport
+            if abs(self.window.winfo_height() - height) > 1:
+                if self._placed:
+                    # Высоту меняем на месте: подсказка не должна двигать окно.
+                    self.window.geometry(f"{self._width}x{height}")
+                else:
+                    self._place(height)
+                    self._placed = True
+            self._scroll_region()
+        except tk.TclError:
+            pass
+
+    def _place(self, height: int) -> None:
+        """Поставить окно по центру рабочей области, не залезая под панель задач."""
+        area = T.work_area()
+        left, top, right, bottom = area or (0, 0, self.window.winfo_screenwidth(),
+                                            self.window.winfo_screenheight())
+        x = left + max(0, (right - left - self._width) // 2)
+        y = top + max(0, (bottom - top - height) // 2)
+        self.window.geometry(f"{self._width}x{height}+{x}+{y}")
+
+    def _scroll_region(self) -> None:
+        self.scroll.configure(scrollregion=self.scroll.bbox("all"))
+
+    def _centre_body(self, event) -> None:
+        # Карточки по центру жёлоба: полоса прокрутки занимает правый край.
+        self.scroll.coords(self._body_id, max(0, (event.width - self._card_w) // 2), 0)
+
+    def _scrollbar_moved(self, first, last) -> None:
+        fits = float(first) <= 0.0 and float(last) >= 1.0
+        if not fits and not self._bar_shown:
+            self._show_bar(True)
+        elif fits and self._bar_shown:
+            self._show_bar(False)
+        self.bar.set(first, last)
+
+    def _show_bar(self, visible: bool) -> None:
+        """Показать или спрятать полосу прокрутки.
+
+        Полоса лежит поверх жёлоба справа: её отсутствие не меняет ширину
+        карточек, поэтому текст не переливается при прокрутке.
+        """
+        self._bar_shown = visible
+        if visible:
+            self.bar.place(relx=1.0, rely=0.0, relheight=1.0, anchor="ne",
+                           width=self.theme.p(8))
+        else:
+            self.bar.place_forget()
+            self.scroll.yview_moveto(0.0)
+
+    def _wheel(self, event) -> None:
+        if self.body.winfo_reqheight() > self._viewport:
+            self.scroll.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def _header(self, parent):
+        theme, p = self.theme, self.theme.p
+        head = tk.Frame(parent, bg=T.PAGE)
+        head.pack(fill="x", padx=p(T.PAGE_PAD), pady=(p(8), 0))
+        T.make_logo(head, theme).pack(side="left", padx=(p(2), p(12)))
+        text = tk.Frame(head, bg=T.PAGE)
+        text.pack(side="left")
+        theme.label(text, "Dictum", font=theme.title, bg=T.PAGE).pack(anchor="w")
+        theme.label(text, "Диктовка по горячей клавише", muted=True, bg=T.PAGE).pack(anchor="w")
+        return head
+
+    # --- действия ---------------------------------------------------------
+
+    def _mode_changed(self):
+        self.mode_hint.configure(text=MODE_HINTS.get(self.mode.get(), ""))
+
+    def _choice(self, box, row, title, choices, selected):
+        p = self.theme.p
+        self.theme.label(box, title).grid(row=row, column=0, sticky="w", padx=(0, p(16)),
+                                          pady=p(2))
+        select = T.Select(box, self.theme, list(choices.values()),
+                          list(choices).index(selected) if selected in choices else 0)
+        select.grid(row=row, column=1, sticky="ew", pady=p(2))
+        return select, list(choices)
+
+    def _begin_capture(self):
+        self.actions.on_capture(True)
+        self.capturing = True
+        self.change.set_enabled(False)
+        self.hint.configure(text="Нажмите клавишу или сочетание. Esc — отмена.")
+        self.window.bind("<KeyPress>", self._press)
+        self.window.bind("<KeyRelease>", self._release)
+        self.window.bind("<FocusOut>", self._focus_out)
+        self.window.focus_set()
+
+    def _focus_out(self, event):
+        if event.widget is self.window:
+            self._end_capture(False)
+
+    def _press(self, event):
+        if event.keysym == "Escape":
+            self._end_capture(False)
+            return "break"
+        key = capture_key(event, allow_alphanumeric=bool(self.held))
+        if key is None or key in self.held or self.pending is not None:
+            return "break"
+        if key in MODIFIERS.values():
+            if self.held:
+                self.pending = f"{self.held[0]}+{key}"
+        else:
+            self.pending = "+".join([*self.held, key])
+            # Для Pause Windows может не прислать KeyRelease.
+            if key == "pause":
+                if not self.held:
+                    self._end_capture(True)
+                return "break"
+        self.held.append(key)
+        return "break"
+
+    def _release(self, event):
+        key = capture_key(event, allow_alphanumeric=True)
+        if key in self.held:
+            self.held.remove(key)
+            if not self.held:
+                self.pending = self.pending or key
+                self._end_capture(True)
+        return "break"
+
+    def _end_capture(self, accept):
+        if not self.capturing:
+            return
+        self.capturing = False
+        for binding in ("<KeyPress>", "<KeyRelease>", "<FocusOut>"):
+            self.window.unbind(binding)
+        if accept:
+            self.hotkey = self.pending
+            self.key_name.set(display_name(self.hotkey))
+        self.pending = None
+        self.held.clear()
+        self.change.set_enabled(True)
+        self.hint.configure(text="")
+        self.actions.on_capture(False)
+
+    def _save(self):
+        from ..config import set_input_device
+
+        self._end_capture(False)
+        cfg = deepcopy(self.cfg)
+        combo, devices = self.mic
+        cfg.setdefault("stt", {})
+        set_input_device(cfg, devices[combo.current()])
+        combo, modes = self.insert
+        size_combo, sizes = self.widget_size
+        flags = {key: var.get() for key, var in self.flags.items()}
+        if not self._apply_autostart(flags["autostart"]):
+            return
+        cfg["ui"].update(hotkey=self.hotkey, mode=self.mode.get(),
+                         insert_mode=modes[combo.current()],
+                         widget_size=sizes[size_combo.current()], **flags)
+        combo, modes = self.punctuation
+        cfg.setdefault("cleanup", {})["punctuate"] = modes[combo.current()]
+        self.actions.on_save(cfg)
+        self.close()
+
+    def _apply_autostart(self, want: bool) -> bool:
+        """Пишет или снимает автозапуск в реестре. False — не вышло, окно не закрываем."""
+        from .. import autostart
+
+        try:
+            if autostart.enabled() != want:
+                autostart.set_enabled(want)
+        except OSError as e:
+            LOG.warning("автозапуск не изменён: %s", e)
+            self.hint.configure(text=f"Автозапуск не изменён: {e}\n"
+                                     "Настройки не сохранены — уберите галочку и сохраните ещё раз.")
+            return False
+        return True
+
+    def _quit(self):
+        self.close()
+        self.actions.on_quit()
+
+    def close(self):
+        try:
+            self._end_capture(False)
+        finally:
+            self.window.destroy()
+            self.on_close()

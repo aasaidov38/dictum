@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Окружение и кэши пакетов (ставятся install.ps1 заново)
+.venv/
+.pipcache/
+.pytest_cache/
+pytest-of-user/
+torchinductor_user/
+build/
+
+# Собранные пакеты и модели: это результат сборки, а не исходники
+dist/
+dist-lite/
+dist-*/
+data/
+*.zip
+
+# Рабочие материалы разработки: логи, карантин сборки, скриншоты, выгрузки
+.dev/
+*.log
