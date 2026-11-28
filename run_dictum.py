@@ -20,33 +20,66 @@ DAEMON_COMMANDS = {"serve", "once", "file", "devices", "tray-check"}
 ATTACH_PARENT_PROCESS = -1
 
 
-def _attach_parent_console() -> bool:
-    """Подхватить консоль вызывающего терминала, если она есть.
+def _console_stream(handle: int, codec: str | None = None):  # noqa: ANN001, ANN202
+    """Обернуть унаследованный дескриптор Windows в текстовый поток Python."""
+    import io
+    import msvcrt
 
-    Сборка — оконное приложение: своего окна консоли у неё нет, и `print`
-    по умолчанию уходит в никуда. Но команды `dictum.exe devices`, `file`
-    и `tray-check` печатают результат, ради которого их и запускают. Если
-    программа стартовала из cmd или PowerShell, привязываемся к консоли
-    родителя и пишем в неё; если родителя-терминала нет (двойной щелчок,
-    автозапуск), привязка не удаётся и всё остаётся как было — тихий фон.
+    fd = msvcrt.open_osfhandle(handle, os.O_WRONLY)
+    if codec is None:
+        codec = "utf-8"
+    return io.open(fd, "w", encoding=codec, errors="replace", buffering=1, closefd=False)
 
-    Кодировку берём текущую у консоли: писать UTF-8 в консоль с кодовой
-    страницей 866 нельзя — кириллица превратится в мусор.
+
+def _restore_std_streams() -> bool:
+    """Вернуть stdout/stderr, унаследованные от терминала или от теста.
+
+    Сборка — оконное приложение: Python считает, что стандартных потоков нет
+    (sys.stdout is None), и `print` уходит в никуда. Но дескрипторы, которые
+    передал родитель, обычно живы — их достаточно обернуть обратно, и вывод
+    снова виден в терминале и, что важно, перенаправляется в файл или трубу.
+    Поэтому сначала пробуем дескрипторы, и только потом — привязку к консоли
+    вызывающего процесса (если дескрипторы не передали).
+
+    Кодировка: в настоящую консоль пишем её текущей кодовой страницей (иначе
+    кириллица превратится в мусор), в файл или трубу — UTF-8, чтобы результат
+    читался без угадывания кодировки.
     """
     if not sys.platform.startswith("win"):
         return False
+    # Если Python уже нашёл потоки, трогать их нельзя: чужой TextIOWrapper
+    # закроет дескриптор при сборке мусора, и запись в файл или трубу пропадёт.
+    need = {name: code for name, code in (("stdout", -11), ("stderr", -12))
+            if getattr(sys, name) is None}
+    if not need:
+        return True
     try:
         import ctypes
 
         kernel32 = ctypes.windll.kernel32
-        if not kernel32.AttachConsole(ATTACH_PARENT_PROCESS):
-            return False
-        codepage = kernel32.GetConsoleOutputCP() or 65001
-        encoding = f"cp{codepage}"
-        sys.stdout = open("CONOUT$", "w", encoding=encoding, buffering=1, errors="replace")  # noqa: SIM115
-        sys.stderr = open("CONOUT$", "w", encoding=encoding, buffering=1, errors="replace")  # noqa: SIM115
+        invalid = ctypes.c_void_p(-1).value
+        console_cp = kernel32.GetConsoleOutputCP() or 65001
+        streams = {}
+        for name, code in need.items():
+            handle = kernel32.GetStdHandle(code)
+            if not handle or handle == invalid:
+                continue
+            # FILE_TYPE_CHAR (2) — настоящая консоль, остальное — труба или файл.
+            is_console = kernel32.GetFileType(handle) == 2
+            codec = f"cp{console_cp}" if is_console else "utf-8"
+            streams[name] = _console_stream(handle, codec)
+        if not streams:
+            # Дескрипторов нет: может быть, у родителя есть консоль — привяжемся.
+            if not kernel32.AttachConsole(ATTACH_PARENT_PROCESS):
+                return False
+            handle = kernel32.CreateFileW("CONOUT$", 0x40000000, 0x00000003, None, 3, 0, None)
+            streams["stdout"] = _console_stream(handle, f"cp{console_cp}")
+            streams.setdefault("stderr", streams["stdout"])
+        for name, stream in streams.items():
+            if getattr(sys, name) is None:
+                setattr(sys, name, stream)
         return True
-    except Exception:  # noqa: BLE001 - привязка к консоли не обязательна
+    except Exception:  # noqa: BLE001 - без потоков программа всё равно работает
         return False
 
 
@@ -56,7 +89,7 @@ def _prepare_frozen() -> None:
     DATA = exe_dir / "data"
     DATA.mkdir(parents=True, exist_ok=True)
     # Без консоли (--windowed) stdout/stderr равны None: print() и logging не должны падать.
-    if not _attach_parent_console():
+    if not _restore_std_streams():
         for name in ("stdout", "stderr"):
             if getattr(sys, name) is None:
                 setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dictum — диктовка с распознаванием речи на своём компьютере</title>
+<meta name="description" content="Dictum слушает правый Ctrl, распознаёт русскую речь локально и вставляет текст с запятыми в любое окно. Без интернета, без подписки, без отправки звука.">
+<meta property="og:title" content="Dictum — диктовка с распознаванием на своём компьютере">
+<meta property="og:description" content="Наговариваете — получаете текст с пунктуацией. Модели работают локально, звук никуда не уходит.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dictum.saidov.dev/">
+<meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
+<link rel="icon" href="img/dictum-256.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="img/dictum-256.png" alt="" width="28" height="28"><span>Dictum</span></a>
+    <nav class="top">
+      <a href="#how">Как работает</a>
+      <a href="#quality">Качество</a>
+      <a href="#install">Установка</a>
+      <a href="#faq">Вопросы</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero first">
+  <div class="wrap">
+    <p class="mono">[ диктовка для windows ]</p>
+    <h1>Наговариваете — получаете готовый текст</h1>
+    <p class="lead">Dictum слушает правый Ctrl, распознаёт русскую речь на этом же компьютере и вставляет текст с запятыми и заглавными в любое окно. Звук никуда не отправляется.</p>
+    <div class="hero-actions">
+      <a class="btn" href="downloads/Dictum-0.1.0-setup.exe">Скачать установщик</a>
+      <a class="btn ghost" href="#how">Как это работает</a>
+    </div>
+    <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,2 ГБ на диске, интернет не нужен.</p>
+
+    <div class="facts">
+      <div><b>2,2 ГБ</b><span>занимает вместе с моделями</span></div>
+      <div><b>2,9 %</b><span>ошибок в символах, GigaAM</span></div>
+      <div><b>x3,4</b><span>быстрее реального времени</span></div>
+      <div><b>0</b><span>сетевых запросов при диктовке</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <p class="mono">[ 01 / как работает ]</p>
+    <h2>Три действия, одно из них — говорить</h2>
+    <div class="steps">
+      <article>
+        <span class="n">01</span>
+        <h3>Зажать правый Ctrl</h3>
+        <p>Курсор в любом поле ввода: Блокнот, Word, браузер, мессенджер. Или дважды нажать — тогда запись идёт до повторного нажатия и можно говорить сколько нужно.</p>
+      </article>
+      <article>
+        <span class="n">02</span>
+        <h3>Сказать фразу</h3>
+        <p>Модель распознаёт речь на месте: GigaAM обучен на русском, поэтому имена, падежи и числа даются лучше многоязычных моделей того же размера.</p>
+      </article>
+      <article>
+        <span class="n">03</span>
+        <h3>Отпустить</h3>
+        <p>Текст приходит с запятыми, точками и заглавными, оговорки и повторы вырезаются. Вставка — в активное окно, туда, где стоял курсор.</p>
+      </article>
+    </div>
+
+    <div class="shots">
+      <figure class="shot-plain">
+        <img src="img/widget-listening.png" alt="Полоса-виджет внизу экрана: идёт запись" width="960" height="120">
+        <figcaption>Виджет во время записи — его видно, даже если окно вставки перекрыто</figcaption>
+      </figure>
+      <figure class="shot-plain">
+        <img src="img/widget-done.png" alt="Полоса-виджет внизу экрана: текст вставлен" width="960" height="120">
+        <figcaption>После распознавания: сколько заняло и куда вставлено</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="inside">
+  <div class="wrap">
+    <p class="mono">[ 02 / что внутри ]</p>
+    <h2>Два движка, модель пунктуации и правила</h2>
+    <div class="cols">
+      <div>
+        <h3>Распознавание</h3>
+        <ul>
+          <li><b>GigaAM v2</b> — основная модель, обучена на русском целиком. Ошибок в символах 2,9 % на нашем корпусе.</li>
+          <li><b>faster-whisper small</b> — запасной вариант на случай сбоя GigaAM. Тот же корпус: 12,9 %.</li>
+          <li>Обе работают на CPU, без видеокарты и без сети. После первого прогрева — около секунды на фразу.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Чистка текста</h3>
+        <ul>
+          <li><b>Пунктуация</b> — локальная модель расставляет запятые, точки, вопросы и заглавные буквы.</li>
+          <li><b>Правила</b> вырезают оговорки («ну вот», «короче», «э-э»), самоперебивы и повторы.</li>
+          <li><b>Словарь терминов</b> подсказывает распознаванию имена и названия, которые вы добавили.</li>
+          <li><b>LLM по желанию</b> — если подключить ключ, фразы со сложной структурой дополнительно переписывает языковая модель. Без ключа всё работает так же, только проще.</li>
+        </ul>
+      </div>
+    </div>
+
+    <figure style="margin-top: 48px;">
+      <img src="img/settings.png" alt="Окно настроек Dictum: горячая клавиша, режим включения, переключатели, микрофон и пунктуация" width="718" height="1009">
+      <figcaption>Настройки открываются из значка у часов: горячая клавиша с перехватом нажатия, режим, микрофон, вставка, пунктуация, автозапуск</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="quality">
+  <div class="wrap">
+    <p class="mono">[ 03 / качество ]</p>
+    <h2>Цифры, которые можно перепроверить</h2>
+    <p>Замеры на корпусе из 32 фраз: 24 синтетические записи через SAPI и 8 демонстрационных файлов из репозитория. Это не живая речь, поэтому на реальных записях ошибок обычно больше. Считали CER (ошибки в символах) и WER (ошибки в словах).</p>
+    <table>
+      <thead>
+        <tr><th>Движок</th><th class="num">CER</th><th class="num">WER</th><th>Когда используется</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GigaAM v2_ctc</td><td class="num good">2,9 %</td><td class="num">6,3 %</td><td>по умолчанию</td></tr>
+        <tr><td>faster-whisper small</td><td class="num">12,9 %</td><td class="num">21,3 %</td><td>если GigaAM не загрузился</td></tr>
+        <tr><td>faster-whisper small, int8 на диске</td><td class="num">13,2 %</td><td class="num">21,1 %</td><td>то же, сжатые веса</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top: 24px;">Проверить у себя: в папке программы выполнить <span class="num">dictum.exe diagnose</span> — команда проверит пакеты, модели, пунктуацию, распознавание и микрофон по отдельности.</p>
+  </div>
+</section>
+
+<section id="privacy">
+  <div class="wrap">
+    <p class="mono">[ 04 / приватность ]</p>
+    <h2>Звук не покидает компьютер</h2>
+    <p>Распознавание и пунктуация идут локально, в режиме офлайн: программа не делает сетевых запросов, пока вы не подключите ключ языковой модели. Настройки, журнал и модели лежат в папке <span class="num">data</span> рядом с программой — в AppData и реестр ничего не пишется, кроме одного значения автозапуска, которое можно выключить.</p>
+    <p>Если ключ LLM всё же подключён, в сеть уходит только уже распознанный текст, и только тех фраз, которые правила считают сложными. Звук не уходит никогда.</p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <p class="mono">[ 05 / установка ]</p>
+    <h2>Установщик, три шага</h2>
+    <div class="steps">
+      <article>
+        <span class="n">01</span>
+        <h3>Скачать и запустить</h3>
+        <p>Один файл. Права администратора не нужны: программа ставится в папку пользователя. Windows покажет «Система Windows защитила ваш компьютер» — файл не подписан, «Подробнее» → «Выполнить в любом случае».</p>
+      </article>
+      <article>
+        <span class="n">02</span>
+        <h3>Разрешить микрофон</h3>
+        <p>Параметры → Конфиденциальность → Микрофон → «Разрешить классическим приложениям». Без этого запись будет пустой, и программа скажет об этом прямо.</p>
+      </article>
+      <article>
+        <span class="n">03</span>
+        <h3>Найти значок у часов</h3>
+        <p>В Windows 11 он прячется под «^». Оттуда открываются настройки, выбор микрофона, горячая клавиша и журнал.</p>
+      </article>
+    </div>
+    <div class="hero-actions" style="margin-top: 32px;">
+      <a class="btn" href="downloads/Dictum-0.1.0-setup.exe">Скачать Dictum 0.1.0</a>
+      <a class="btn ghost" href="#faq">Частые вопросы</a>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <p class="mono">[ 06 / вопросы ]</p>
+    <h2>Что обычно спрашивают</h2>
+
+    <details open>
+      <summary>Почему Windows и антивирус ругаются на программу</summary>
+      <p>Файл не подписан сертификатом подписи кода, поэтому SmartScreen показывает предупреждение — это ограничение, а не признак проблемы. Антивирус иногда реагирует на слежение за клавиатурой: так работает глобальная горячая клавиша. Добавьте папку программы в исключения.</p>
+    </details>
+
+    <details>
+      <summary>Сколько занимает и нужна ли видеокарта</summary>
+      <p>Около 2,2 ГБ вместе с тремя моделями: распознавание GigaAM, запасной whisper и пунктуация. Видеокарта не нужна, всё считается на процессоре.</p>
+    </details>
+
+    <details>
+      <summary>Текст не вставляется в окно</summary>
+      <p>Если окно запущено от имени администратора, Windows блокирует вставку из обычного процесса. Текст при этом остаётся в буфере обмена — вставьте его вручную через Ctrl+V.</p>
+    </details>
+
+    <details>
+      <summary>Значка нет у часов</summary>
+      <p>В Windows 11 он может быть спрятан под «^» — вытащите его на панель задач. Если значка нет вовсе, запустите <span class="num">dictum.exe tray-check</span>: команда скажет, добавился ли значок и с каким кодом ошибки, если нет.</p>
+    </details>
+
+    <details>
+      <summary>Что будет при обновлении</summary>
+      <p>Новая версия ставится поверх старой: настройки и модели не перезаписываются. При удалении модели и настройки остаются, если не подтвердить их удаление отдельно, — повторная установка не ждёт копирования весов.</p>
+    </details>
+
+    <details>
+      <summary>Можно ли пользоваться без интернета</summary>
+      <p>Да, интернет не нужен ни при установке, ни при работе. Единственное исключение — если вы сами подключили ключ языковой модели для дополнительной чистки текста.</p>
+    </details>
+  </div>
+</section>
+
+<section id="next">
+  <div class="wrap">
+    <p class="mono">[ 07 / что дальше ]</p>
+    <h2>Следующий шаг — лёгкий клиент</h2>
+    <p>Сейчас все модели лежат рядом с программой, поэтому она весит 2,2 ГБ. Следующая версия сможет держать распознавание на сервере: приложение станет в двадцать раз меньше, а качество моделей — не зависеть от мощности ноутбука. Локальный режим при этом останется: офлайн-диктовка никуда не денется.</p>
+    <p class="mono" style="margin-top: 24px;">[ проект документа — docs/CLOUD.md ]</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <div>
+        <span class="mono">[ dictum · диктовка ]</span>
+        <span>Александр Саидов, 2026</span>
+      </div>
+      <div>
+        <a href="https://saidov.dev">saidov.dev</a> ·
+        <a href="https://t.me/bez_ruchnoy_raboty">@bez_ruchnoy_raboty</a> ·
+        <a href="https://github.com/aasaidov38">github</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

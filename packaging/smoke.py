@@ -31,9 +31,29 @@ def run_capture(exe: Path, args: list[str], timeout: int = 300) -> tuple[str, in
     return text, proc.returncode, ms
 
 
+NOISE = ("Loading weights:", "it/s]", "s/it]")
+# Строки, которые меняются от запуска к запуску: время, задержки, путь к модели.
+VOLATILE = ("время:", "· ", "пунктуация восстановлена", "секунд")
+
+
 def norm(text: str) -> str:
-    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")]
-    return "\n".join(ln for ln in lines if ln.strip()).strip()
+    """Оставляет только смысловые строки: движок, вход, выход.
+
+    Иначе сравнение ловит тайминги («время: распознавание 990 мс») и разницу
+    в скорости загрузки моделей, которые к качеству текста отношения не имеют.
+    """
+    keep = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if any(n in line for n in NOISE):
+            continue
+        stripped = line.strip()
+        if stripped.startswith(("движок:", "вход:", "выход:")):
+            keep.append(stripped)
+    if keep:
+        return "\n".join(keep)
+    # Если формат не знаком (например, вывод упал) — вернуть всё, кроме мусора.
+    lines = [ln.strip() for ln in text.replace("\r\n", "\n").split("\n")]
+    return "\n".join(ln for ln in lines if ln and not any(n in ln for n in NOISE)).strip()
 
 
 def main(argv: list[str] | None = None) -> int:

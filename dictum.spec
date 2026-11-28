@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Два exe из одного анализа: dictum.exe (без консоли) и dictum-console.exe.
-# DICTUM_LITE=1 — без torch/GigaAM/transformers (только faster-whisper).
+# Один exe из одного анализа: dictum.exe (оконное приложение).
+# Диагностические команды печатают в терминал через унаследованный stdout —
+# см. _restore_std_streams() в run_dictum.py; отдельного консольного exe нет.
 import os
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-LITE = os.environ.get("DICTUM_LITE") == "1"
 ROOT = os.path.abspath(SPECPATH)
 
 datas, binaries = [], []
@@ -17,21 +17,16 @@ hidden = [
 hidden += collect_submodules("dictum")
 hidden += collect_submodules("pynput")
 
-pkgs = ["faster_whisper", "ctranslate2", "tokenizers", "av", "sounddevice", "_sounddevice_data"]
+pkgs = ["faster_whisper", "ctranslate2", "tokenizers", "av", "sounddevice", "_sounddevice_data",
+        "gigaam", "hydra", "omegaconf", "sentencepiece", "pydub", "torch", "torchaudio"]
+hidden += ["transformers", "transformers.models.bert", "transformers.models.auto",
+           "transformers.models.bert.modeling_bert", "transformers.models.bert.tokenization_bert",
+           "huggingface_hub", "safetensors",
+           "antlr4", "tqdm", "regex", "yaml"]
 excludes = ["pytest", "matplotlib", "IPython", "notebook", "pandas", "scipy.tests", "tkinter.test",
             "pydoc_data", "pip", "onnx", "tensorboard"]
 # unittest вырезать нельзя: его импортирует gigaam, без него движок отваливается
 # и сборка silently работает только на whisper.
-
-if not LITE:
-    pkgs += ["gigaam", "hydra", "omegaconf", "sentencepiece", "pydub", "torch", "torchaudio"]
-    hidden += ["transformers", "transformers.models.bert", "transformers.models.auto",
-               "transformers.models.bert.modeling_bert", "transformers.models.bert.tokenization_bert",
-               "huggingface_hub", "safetensors",
-               "antlr4", "tqdm", "regex", "yaml"]
-else:
-    excludes += ["torch", "torchaudio", "transformers", "gigaam", "hydra", "omegaconf",
-                 "sentencepiece", "pydub", "onnxruntime", "pyannote", "safetensors"]
 
 for p in pkgs:
     try:
@@ -56,11 +51,8 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
-# Один exe на всё. Второй (консольный) был копией первого с тем же архивом
-# байткода внутри — это лишние 66 МБ. Диагностические команды работают через
-# привязку к консоли вызывающего терминала: см. _attach_parent_console() в
-# run_dictum.py.
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="dictum",
+          icon=os.path.join(ROOT, "packaging", "dictum.ico"),
           debug=False, strip=False, upx=False, console=False)
 
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="dictum")

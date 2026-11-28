@@ -119,16 +119,21 @@ def _load(*, local_only: bool = True) -> _Sbert:
         import torch
         from transformers import AutoModelForTokenClassification, AutoTokenizer
     except ImportError as e:
+        # Текст исключения важен: «нет transformers» и «transformers есть, но
+        # не грузится из-за внутренней зависимости» лечатся по-разному.
         raise PunctuateError(
             "для расстановки пунктуации нужен пакет transformers (pip install transformers); "
-            "до установки пунктуацию расставляют правила и LLM"
+            f"причина: {type(e).__name__}: {e}. "
+            "До установки пунктуацию расставляют правила и LLM"
         ) from e
     try:
         tok = AutoTokenizer.from_pretrained(MODEL_REPO, strip_accents=False, local_files_only=local_only)
         mdl = AutoModelForTokenClassification.from_pretrained(MODEL_REPO, local_files_only=local_only)
     except Exception as e:  # noqa: BLE001 - OSError, ValueError, сеть
+        # Печатаем и текст исключения: «весов нет в кэше» и «веса есть, но не
+        # читаются» — разные поломки, и лечатся они по-разному.
         raise PunctuateError(
-            f"модель пунктуации {MODEL_REPO} не найдена в локальном кэше ({type(e).__name__}); "
+            f"модель пунктуации {MODEL_REPO} не загрузилась ({type(e).__name__}: {e}); "
             "скачайте её один раз: python -m dictum.cleanup.punctuate --download"
         ) from e
     mdl.eval()

@@ -1,12 +1,18 @@
 <#
 .SYNOPSIS
   Собирает переносимый пакет Dictum (PyInstaller, one-folder) в <OutDir>\dictum.
-.PARAMETER Lite
-  Без torch/GigaAM/пунктуации: только faster-whisper, тексты идут через правила.
+.DESCRIPTION
+  Одна сборка: GigaAM, запасной faster-whisper и локальная модель пунктуации.
+  Лёгкого варианта больше нет: он расходился с основным по качеству текста,
+  а выигрыш в размере давал только на узком канале. Размер уменьшается иначе —
+  уборкой ненужного в packaging\prune.py и квантованием весов.
 .PARAMETER NoZip
   Не упаковывать результат в zip.
 .PARAMETER NoPrune
   Не убирать из пакета заголовки torch, .lib, onnxruntime и т. п.
+.PARAMETER Quantized
+  Брать whisper из %APPDATA%\dictum\models-quantized (сжатый int8, готовит
+  packaging\quantize.py). Вес файла вдвое меньше, распознавание то же.
 .PARAMETER OutDir
   Куда класть сборку (по умолчанию dist рядом со скриптом).
 .PARAMETER ModelsDir
@@ -16,9 +22,9 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$Lite,
     [switch]$NoZip,
     [switch]$NoPrune,
+    [switch]$Quantized,
     [string]$OutDir = '',
     [string]$ModelsDir = (Join-Path $env:APPDATA 'dictum\models'),
     [string]$HfHub = (Join-Path $env:USERPROFILE '.cache\huggingface\hub')
@@ -29,6 +35,7 @@ $root = $PSScriptRoot
 $py = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $py)) { throw 'Нет .venv: сначала запустите install.ps1' }
 if (-not [IO.Path]::IsPathRooted($OutDir) -and $OutDir) { $OutDir = Join-Path $root $OutDir }
+if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 $punctRepo = 'models--kontur-ai--sbert_punc_case_ru'
 
 function Get-DirMB([string]$Path) {
@@ -41,50 +48,30 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments, [string]$Step) {
 }
 
 $version = (Select-String -LiteralPath (Join-Path $root 'dictum\__init__.py') -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-$mode = if ($Lite) { 'lite' } else { 'full' }
-$modeTitle = if ($Lite) { 'лёгкая' } else { 'полная' }
-# Абзац-пояснение для памятки: чем эта сборка отличается от другой.
-$modeNote = if ($Lite) {
-    @'
-Это ЛЁГКАЯ сборка: внутри только faster-whisper small, без GigaAM и без
-модели пунктуации. Знаки препинания и заглавные буквы берутся из самой
-расшифровки, а перечисления и тире поправляет набор правил; в остальном
-текст грубее, чем в полной сборке. Зато папка в 3,5 раза меньше и
-программа готова к диктовке примерно через секунду после запуска.
-'@
-} else {
-    @'
-В комплекте два движка распознавания: GigaAM и запасной faster-whisper,
-а также локальная модель пунктуации — она расставляет знаки, заглавные
-буквы и цифры. Первый запуск прогревает модели 15–20 секунд.
-'@
-}
-$modeNote = $modeNote.Trim()
-# Разные каталоги по умолчанию: иначе полная и лёгкая сборки затирают друг друга.
-if (-not $OutDir) { $OutDir = Join-Path $root $(if ($Lite) { 'dist-lite' } else { 'dist' }) }
-Write-Host "Dictum $version, сборка: $mode, каталог: $OutDir"
+Write-Host "Dictum $version, каталог сборки: $OutDir"
 
-# Проверим источники моделей до долгой сборки.
+# Проверим источники до долгой сборки.
 $gigaSrc = Join-Path $ModelsDir 'gigaam'
-$whisperSrc = Join-Path $ModelsDir 'whisper'
+$whisperSrc = if ($Quantized) { Join-Path $env:APPDATA 'dictum\models-quantized\whisper' }
+              else { Join-Path $ModelsDir 'whisper' }
 $punctSrc = Join-Path $HfHub $punctRepo
-if (-not (Test-Path -LiteralPath $whisperSrc)) { throw "Нет весов whisper: $whisperSrc" }
-if (-not $Lite) {
-    if (-not (Test-Path -LiteralPath $gigaSrc)) { throw "Нет весов GigaAM: $gigaSrc" }
-    if (-not (Test-Path -LiteralPath $punctSrc)) { throw "Нет кэша пунктуации: $punctSrc" }
+if (-not (Test-Path -LiteralPath $whisperSrc)) {
+    if ($Quantized) { throw "Нет сжатого whisper: $whisperSrc (см. packaging\quantize.py)" }
+    throw "Нет весов whisper: $whisperSrc"
 }
+if (-not (Test-Path -LiteralPath $gigaSrc)) { throw "Нет весов GigaAM: $gigaSrc" }
+if (-not (Test-Path -LiteralPath $punctSrc)) { throw "Нет кэша пунктуации: $punctSrc" }
+Write-Host ("whisper: {0}{1}" -f $whisperSrc, $(if ($Quantized) { ' (int8)' } else { '' }))
 
 # 1. PyInstaller
 $pkg = Join-Path $OutDir 'dictum'
 $work = Join-Path $root '.dev\build\work'
 if (Test-Path -LiteralPath $pkg) { Remove-Item -LiteralPath $pkg -Recurse -Force }
-$env:DICTUM_LITE = if ($Lite) { '1' } else { '0' }
 Push-Location -LiteralPath $root
 try {
     Invoke-Checked $py @('-m', 'PyInstaller', 'dictum.spec', '--noconfirm', '--clean',
         '--distpath', $OutDir, '--workpath', $work) 'PyInstaller'
 } finally {
-    Remove-Item Env:\DICTUM_LITE -ErrorAction SilentlyContinue
     Pop-Location
 }
 if (-not (Test-Path -LiteralPath (Join-Path $pkg 'dictum.exe'))) { throw 'dictum.exe не создан' }
@@ -95,9 +82,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $pkg 'dictum.exe'))) { throw 'dictum
 # пригодится, если понадобится отладить саму сборку.
 if (-not $NoPrune) {
     $before = Get-DirMB $pkg
+    $quarantine = Join-Path $root '.dev\prune-quarantine'
+    # Карантин прошлой сборки к новой не относится: пакет только что собран заново.
+    if (Test-Path -LiteralPath $quarantine) { Remove-Item -LiteralPath $quarantine -Recurse -Force }
     Write-Host 'Убираю из пакета то, что нужно только компоновщику...'
     Invoke-Checked $py @((Join-Path $root 'packaging\prune.py'), '--package', $pkg,
-        '--quarantine', (Join-Path $root ".dev\prune-quarantine-$mode")) 'Уборка пакета'
+        '--quarantine', $quarantine) 'Уборка пакета'
     $after = Get-DirMB $pkg
     Write-Host ("Пакет после уборки: {0} МБ (было {1} МБ, освободилось {2} МБ)" -f $after, $before, ($before - $after))
 }
@@ -107,21 +97,19 @@ $data = Join-Path $pkg 'data'
 New-Item -ItemType Directory -Force -Path (Join-Path $data 'models') | Out-Null
 Write-Host 'Копирую веса whisper...'
 Copy-Item -LiteralPath $whisperSrc -Destination (Join-Path $data 'models\whisper') -Recurse -Force
-if (-not $Lite) {
-    Write-Host 'Копирую веса GigaAM...'
-    Copy-Item -LiteralPath $gigaSrc -Destination (Join-Path $data 'models\gigaam') -Recurse -Force
-    Write-Host 'Копирую кэш пунктуации...'
-    $hubDst = Join-Path $data 'hf\hub'
-    New-Item -ItemType Directory -Force -Path $hubDst | Out-Null
-    Copy-Item -LiteralPath $punctSrc -Destination (Join-Path $hubDst $punctRepo) -Recurse -Force
-}
+Write-Host 'Копирую веса GigaAM...'
+Copy-Item -LiteralPath $gigaSrc -Destination (Join-Path $data 'models\gigaam') -Recurse -Force
+Write-Host 'Копирую кэш пунктуации...'
+$hubDst = Join-Path $data 'hf\hub'
+New-Item -ItemType Directory -Force -Path $hubDst | Out-Null
+Copy-Item -LiteralPath $punctSrc -Destination (Join-Path $hubDst $punctRepo) -Recurse -Force
 
 $cfg = [ordered]@{
     version   = 1
     providers = @()
     keys      = [ordered]@{}
-    stt       = [ordered]@{ offline_only = $true; engine = $(if ($Lite) { 'whisper' } else { 'auto' }) }
-    cleanup   = [ordered]@{ punctuate = $(if ($Lite) { 'off' } else { 'auto' }) }
+    stt       = [ordered]@{ offline_only = $true; engine = 'auto' }
+    cleanup   = [ordered]@{ punctuate = 'auto' }
     ui        = [ordered]@{ tray = $true; overlay = $true }
 }
 $json = $cfg | ConvertTo-Json -Depth 6
@@ -131,14 +119,13 @@ $json = $cfg | ConvertTo-Json -Depth 6
 $readmeName = 'README-' + [string]::Join('', [char[]](0x043F,0x0435,0x0440,0x0435,0x043D,0x043E,0x0441)) + '.txt'
 $readmeSrc = Join-Path $root 'packaging\README-perenos.txt'
 if (-not (Test-Path -LiteralPath $readmeSrc)) { throw "Нет шаблона памятки: $readmeSrc" }
-$text = [IO.File]::ReadAllText($readmeSrc, [Text.Encoding]::UTF8).Replace('{VERSION}', $version).Replace('{MODE}', $modeTitle).Replace('{MODE_NOTE}', $modeNote)
+$text = [IO.File]::ReadAllText($readmeSrc, [Text.Encoding]::UTF8).Replace('{VERSION}', $version)
 [IO.File]::WriteAllText((Join-Path $pkg $readmeName), $text, (New-Object Text.UTF8Encoding($true)))
 
 # 4. Итог
 Write-Host ("Папка пакета: {0} ({1} МБ)" -f $pkg, (Get-DirMB $pkg))
 if (-not $NoZip) {
-    $zipName = if ($Lite) { "dictum-$version-lite.zip" } else { "dictum-$version.zip" }
-    $zip = Join-Path $OutDir $zipName
+    $zip = Join-Path $OutDir "dictum-$version.zip"
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
     Write-Host 'Упаковываю zip...'
     Compress-Archive -LiteralPath $pkg -DestinationPath $zip -CompressionLevel Optimal

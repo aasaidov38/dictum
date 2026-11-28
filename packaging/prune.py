@@ -39,16 +39,8 @@ GROUPS: dict[str, list[str]] = {
     ],
     # protoc.exe — компилятор protobuf, torch тянет его как утилиту сборки.
     "torch-tools": ["_internal/torch/bin"],
-    # Компиляция графов: torch.compile в программе не используется.
-    "torch-compile": [
-        "_internal/torch/_inductor",
-        "_internal/torch/_dynamo",
-    ],
-    # Тесты и распределённый запуск torch.
-    "torch-dev": [
-        "_internal/torch/testing",
-        "_internal/torch/distributed",
-    ],
+    # protoc.exe — компилятор protobuf, torch тянет его как утилиту сборки.
+    "torch-tools": ["_internal/torch/bin"],
     # onnxruntime нужен только VAD-фильтру faster-whisper (vad_filter=False)
     # и ONNX-пути gigaam, которым программа не пользуется.
     "onnxruntime": ["_internal/onnxruntime"],
@@ -56,12 +48,16 @@ GROUPS: dict[str, list[str]] = {
     "hf-xet": ["_internal/hf_xet"],
 }
 
-# Из transformers нужен только BERT: модель пунктуации — это BERT с
-# токен-классификацией. Остальные семейства (whisper, llama, qwen...) лежат
-# в пакете на 35 МБ и не импортируются.
-TF_KEEP = {"bert", "auto", "__init__.py", "__pycache__"}
-
-SIZE_GROUPS = ("transformers",)
+# Что сюда НЕ входит и почему (проверено побайтово, по одной группе за прогон):
+#   * torch/testing и torch/distributed — GigaAM падает с «could not get source code»;
+#   * torch/_dynamo и torch/_inductor — модель пунктуации не загружается с той же
+#     ошибкой: transformers читает исходники через inspect, а PyInstaller кладёт
+#     .py рядом с байткодом (module_collection_mode='pyz+py') — убрать исходник
+#     значит сломать импорт;
+#   * transformers/models/* — transformers открывает __init__.py семейств с диска.
+# Это 155 → 137 МБ разницы: остальные группы проверены `dictum.exe diagnose`
+# и `packaging/smoke.py` и работают без них.
+SIZE_GROUPS = ()
 
 
 def _mb(path: Path) -> float:
@@ -95,23 +91,21 @@ def collect(package: Path, group: str) -> list[Path]:
     return _unique(found)
 
 
-def collect_transformers(package: Path) -> list[Path]:
-    models = package / "_internal" / "transformers" / "models"
-    if not models.is_dir():
-        return []
-    extra = [d for d in models.iterdir() if d.name not in TF_KEEP]
-    return _unique(extra)
-
-
 def plan(package: Path) -> list[tuple[str, list[Path]]]:
-    items = [(name, collect(package, name)) for name in GROUPS]
-    items.append(("transformers-models", collect_transformers(package)))
-    return items
+    return [(name, collect(package, name)) for name in GROUPS]
 
 
 def move_to_quarantine(package: Path, target: Path, quarantine: Path) -> None:
     rel = target.relative_to(package)
     dest = quarantine / "package" / rel
+    # Остатки прошлого прогона: shutil.move в существующий каталог вкладывает
+    # источник внутрь (onnxruntime/onnxruntime), и восстановление потом
+    # разносит эту вложенность по пакету. Чистим цель заранее.
+    if dest.exists():
+        if dest.is_dir():
+            shutil.rmtree(dest)
+        else:
+            dest.unlink()
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(target), str(dest))
 

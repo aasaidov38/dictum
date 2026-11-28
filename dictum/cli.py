@@ -345,6 +345,115 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if text else 1
 
 
+def _try(label: str, fn) -> bool:  # noqa: ANN001
+    """Выполняет проверку и печатает результат; при сбое — настоящую причину."""
+    import traceback
+
+    try:
+        detail = fn()
+    except Exception as e:  # noqa: BLE001 - диагностика не должна падать
+        _out(f"  ✗ {label}: {type(e).__name__}: {e}")
+        tail = traceback.format_exc().strip().splitlines()[-6:]
+        for line in tail:
+            _out(f"      {line}")
+        return False
+    _out(f"  ✓ {label}{f': {detail}' if detail else ''}")
+    return True
+
+
+def cmd_diagnose(_args: argparse.Namespace) -> int:
+    """Проверка окружения по частям: что установлено, что грузится и почему нет.
+
+    Задумана для разбора жалоб «не работает» без экрана: каждая подсистема
+    проверяется отдельно, а при сбое печатается настоящая причина с типом
+    исключения, а не общее «нужен пакет».
+    """
+    import os
+    import platform
+    import sys as _sys
+
+    _out("Dictum: диагностика окружения")
+    _out(f"  python {platform.python_version()}, {platform.machine()}, "
+         f"{'сборка exe' if getattr(_sys, 'frozen', False) else 'запуск из исходников'}")
+    _out(f"  данные: {cfg_mod.config_dir()}")
+    _out(f"  stdout: {'есть' if _sys.stdout else 'нет'}, "
+         f"stderr: {'есть' if _sys.stderr else 'нет'}")
+    ok = True
+
+    def check_imports() -> str:
+        import numpy
+        import torch
+
+        parts = [f"torch {torch.__version__}", f"numpy {numpy.__version__}"]
+        try:
+            import transformers
+
+            parts.append(f"transformers {transformers.__version__}")
+            from transformers import AutoModelForTokenClassification, AutoTokenizer  # noqa: F401
+
+            parts.append("AutoModelForTokenClassification ok")
+        except ImportError as e:
+            raise ImportError(f"transformers не импортируется: {e}") from e
+        try:
+            import gigaam  # noqa: F401
+
+            parts.append("gigaam ok")
+        except Exception as e:  # noqa: BLE001
+            parts.append(f"gigaam НЕТ ({type(e).__name__})")
+        return ", ".join(parts)
+
+    ok &= _try("пакеты", check_imports)
+
+    def check_models() -> str:
+        root = cfg_mod.config_dir() / "models"
+        whisper = root / "whisper"
+        gigaam = root / "gigaam"
+        hub = cfg_mod.config_dir() / "hf" / "hub" / "models--kontur-ai--sbert_punc_case_ru"
+        have = []
+        for name, path in (("whisper", whisper), ("gigaam", gigaam), ("пунктуация", hub)):
+            if path.is_dir() and any(path.rglob("*")):
+                size = sum(p.stat().st_size for p in path.rglob("*") if p.is_file()) / 1024 / 1024
+                have.append(f"{name} {size:.0f} МБ")
+            else:
+                have.append(f"{name} НЕТ ({path})")
+        return "; ".join(have)
+
+    ok &= _try("веса на диске", check_models)
+
+    def check_punct() -> str:
+        from .cleanup import punctuate
+
+        # Не is_available(): он глотает причину, а нужна именно она.
+        model = punctuate._ensure()  # noqa: SLF001
+        text = punctuate.restore("проверка связи как слышно")
+        return f"{type(model.model).__name__}, «{text}»"
+
+    ok &= _try("пунктуация", check_punct)
+
+    def check_engine() -> str:
+        import numpy as np
+
+        from . import audio
+        from .stt import build
+
+        engine = build(cfg_mod.load())
+        engine.warmup()
+        tr = engine.transcribe(np.zeros(16000, dtype=np.float32) + 0.001, audio.TARGET_SR)
+        return f"{engine.describe()}, {tr.ms:.0f} мс на секунду тишины"
+
+    ok &= _try("распознавание", check_engine)
+
+    def check_devices() -> str:
+        import sounddevice
+
+        return f"{len(sounddevice.query_devices())} устройств ввода-вывода"
+
+    ok &= _try("аудио", check_devices)
+
+    _out("Итог: " + ("всё в порядке" if ok else "есть сбои — см. строки с ✗"))
+    return 0 if ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dictum", description="Dictum — диктовка с чисткой текста")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -396,6 +505,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("engine", help="показать или задать движок распознавания")
     p.add_argument("name", nargs="?", default=None, help="auto | gigaam | whisper")
     p.set_defaults(func=cmd_engine)
+
+    p = sub.add_parser("diagnose", help="проверить окружение по частям и показать причины сбоев")
+    p.set_defaults(func=cmd_diagnose)
 
     p = sub.add_parser("check", help="самопроверка: запись, распознавание, время, движок")
     p.add_argument("--seconds", type=float, default=3.0)
