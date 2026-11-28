@@ -23,10 +23,11 @@ site/
 ## Где лежит установщик
 
 Не рядом с сайтом. GitHub Pages отдаёт не больше 1 ГБ на сайт и 100 МБ на
-файл, поэтому установщик (1,7 ГБ) опубликован отдельно — как файл релиза:
+файл, поэтому установщик (1,7 ГБ) опубликован отдельно — как файл релиза
+в публичном репозитории `aasaidov38/dictum-site`:
 
 ```
-https://github.com/aasaidov38/dictum/releases/download/v0.1.0/Dictum-0.1.0-setup.exe
+https://github.com/aasaidov38/dictum-site/releases/download/v0.1.0/Dictum-0.1.0-setup.exe
 ```
 
 Именно на этот адрес ведут обе кнопки «Скачать» в `index.html`. Если версия
@@ -36,24 +37,24 @@ https://github.com/aasaidov38/dictum/releases/download/v0.1.0/Dictum-0.1.0-setup
 
 ```powershell
 packaging\make-installer.ps1                       # соберёт dist\Dictum-<версия>-setup.exe
-gh release upload v<версия> dist\Dictum-<версия>-setup.exe --clobber
+gh release upload v<версия> --repo aasaidov38/dictum-site dist\Dictum-<версия>-setup.exe --clobber
 ```
 
 ## Публикация на GitHub Pages
 
-1. Репозиторий должен быть публичным: на приватных репозиториях GitHub Free
-   Pages не работает.
-2. В настройках репозитория: Settings → Pages → Source = **GitHub Actions**.
-3. Запустить workflow `Pages` (`.github/workflows/pages.yml`) — он выложит
-   `site/` и подхватит `CNAME`.
+Сайт уже опубликован: **https://aasaidov38.github.io/dictum-site/**
+(репозиторий `aasaidov38/dictum-site`, источник Pages — ветка `main`, корень).
 
-Дальше адрес `dictum.saidov.dev` настраивается там, где живёт DNS домена
-`saidov.dev`: для GitHub Pages это запись `CNAME dictum → aasaidov38.github.io`
-(или четыре A-записи на адреса Pages). Сам поддомен этим репозиторием не
-создаётся — нужен доступ к регистратору или DNS-провайдеру.
+Репозиторий сайта намеренно отдельный и публичный: репозиторий с кодом
+приложения закрыт, а страница должна открываться у всех. Обновление — обычный
+`git push` в `dictum-site`, Pages пересобирает страницу сам.
 
-Любой другой хостинг тоже подходит: положите содержимое `site/` (без `CNAME`)
-и настройте поддомен у него.
+Домен `dictum.saidov.dev` подключается к этому репозиторию (Settings → Pages →
+Custom domain, файл `CNAME` в корне `dictum-site`) и настраивается там, где
+живёт DNS домена `saidov.dev`: запись `CNAME dictum → aasaidov38.github.io`.
+Сам поддомен этим репозиторием не создаётся — нужен доступ к регистратору
+или DNS-провайдеру. В основном репозитории `CNAME` и workflow `Pages` лежат
+готовыми на случай переезда сайта туда.
 
 ## Ограничения
 

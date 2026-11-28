@@ -130,8 +130,11 @@ packaging\make-installer.ps1 -SkipBuild # только установщик из
 файл релиза на GitHub, потому что GitHub Pages не отдаёт файлы такого размера
 (лимит сайта 1 ГБ, файла — 100 МБ). Сайт показывает на него прямую ссылку.
 
+Релиз живёт в публичном репозитории сайта `aasaidov38/dictum-site`: репозиторий
+с кодом закрыт, а установщик должен скачиваться у всех.
+
 ```powershell
-gh release upload v0.1.0 dist\Dictum-0.1.0-setup.exe --clobber
+gh release upload v0.1.0 --repo aasaidov38/dictum-site dist\Dictum-0.1.0-setup.exe --clobber
 ```
 
 Контрольная сумма записывается рядом с файлом, чтобы скачавший мог проверить,

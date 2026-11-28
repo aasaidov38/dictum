@@ -2,6 +2,8 @@
 
 Dictum распознаёт русскую речь локально в Windows, обрабатывает текст и вставляет его в активное окно. По умолчанию зажмите правый Ctrl, произнесите фразу и отпустите клавишу.
 
+Сайт проекта — https://aasaidov38.github.io/dictum-site/ (отдельный публичный репозиторий `dictum-site`). Готовый установщик для Windows без Python — там же, в [релизе v0.1.0](https://github.com/aasaidov38/dictum-site/releases/tag/v0.1.0).
+
 ## Быстрый старт
 
 Нужны Windows и Python 3.13. Выполните в PowerShell из папки проекта.
