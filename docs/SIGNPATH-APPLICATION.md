@@ -49,7 +49,7 @@
 > Dictum was released in November 2026, so there is no press coverage or download
 > history to link yet. What can be verified today: the project is MIT licensed,
 > every release is built from source in public on GitHub Actions, and the build is
-> gated by 240+ automated tests plus a recognition check on eight reference
+> gated by 241 automated tests plus a recognition check on eight reference
 > recordings — the workflow run is public in the repository's Actions tab. The
 > maintainer, Aleksandr Saidov, publishes about automation and hands-on tooling
 > (https://saidov.dev, https://t.me/bez_ruchnoy_raboty) and is the only author of
