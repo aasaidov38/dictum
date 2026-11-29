@@ -47,6 +47,26 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments, [string]$Step) {
     if ($LASTEXITCODE -ne 0) { throw "${Step}: ошибка (код $LASTEXITCODE)" }
 }
 
+function Copy-HfStore([string]$Src, [string]$Dst) {
+    # Копия кэша Hugging Face без blobs: snapshots и refs, файлы разыменованы.
+    #
+    # В blobs лежат те же файлы вторым экземпляром. На машине разработчика это
+    # жёсткие ссылки и лишнего места они не занимают, а на чистой машине — обычные
+    # копии, и пакет раздувается почти вдвое (в CI: 4,2 ГБ вместо 2,2 ГБ).
+    # Приложение читает веса из snapshots, поэтому blobs в пакете не нужны.
+    New-Item -ItemType Directory -Force -Path (Join-Path $Dst 'refs') | Out-Null
+    $refMain = Join-Path $Src 'refs\main'
+    if (Test-Path -LiteralPath $refMain) {
+        Copy-Item -LiteralPath $refMain -Destination (Join-Path $Dst 'refs\main') -Force
+    }
+    $snaps = Join-Path $Src 'snapshots'
+    if (-not (Test-Path -LiteralPath $snaps)) { throw "В кэше нет snapshots: $Src" }
+    foreach ($snap in Get-ChildItem -LiteralPath $snaps -Directory) {
+        # Copy-Item разыменовывает ссылки и кладёт настоящие файлы — один раз.
+        Copy-Item -LiteralPath $snap.FullName -Destination (Join-Path $Dst ('snapshots\' + $snap.Name)) -Recurse -Force
+    }
+}
+
 $version = (Select-String -LiteralPath (Join-Path $root 'dictum\__init__.py') -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "Dictum $version, каталог сборки: $OutDir"
 
@@ -96,13 +116,21 @@ if (-not $NoPrune) {
 $data = Join-Path $pkg 'data'
 New-Item -ItemType Directory -Force -Path (Join-Path $data 'models') | Out-Null
 Write-Host 'Копирую веса whisper...'
-Copy-Item -LiteralPath $whisperSrc -Destination (Join-Path $data 'models\whisper') -Recurse -Force
+$whisperDst = Join-Path $data 'models\whisper'
+New-Item -ItemType Directory -Force -Path $whisperDst | Out-Null
+# В источнике бывает и плоская выкладка (config.json и model.bin рядом), и кэш
+# Hugging Face. Копируем и то и другое, но кэш — без blobs.
+Get-ChildItem -LiteralPath $whisperSrc -File | Copy-Item -Destination $whisperDst -Force
+$whisperRepo = Join-Path $whisperSrc 'models--Systran--faster-whisper-small'
+if (Test-Path -LiteralPath (Join-Path $whisperRepo 'snapshots')) {
+    Copy-HfStore $whisperRepo (Join-Path $whisperDst 'models--Systran--faster-whisper-small')
+} elseif (-not (Test-Path -LiteralPath (Join-Path $whisperDst 'model.bin'))) {
+    throw "В весах whisper нет ни model.bin, ни кэша Hugging Face: $whisperSrc"
+}
 Write-Host 'Копирую веса GigaAM...'
 Copy-Item -LiteralPath $gigaSrc -Destination (Join-Path $data 'models\gigaam') -Recurse -Force
 Write-Host 'Копирую кэш пунктуации...'
-$hubDst = Join-Path $data 'hf\hub'
-New-Item -ItemType Directory -Force -Path $hubDst | Out-Null
-Copy-Item -LiteralPath $punctSrc -Destination (Join-Path $hubDst $punctRepo) -Recurse -Force
+Copy-HfStore $punctSrc (Join-Path (Join-Path $data 'hf\hub') $punctRepo)
 
 $cfg = [ordered]@{
     version   = 1

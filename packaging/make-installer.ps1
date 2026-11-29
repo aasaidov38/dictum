@@ -70,9 +70,9 @@ $size = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB)
 Write-Host ("Установщик: {0} ({1} МБ)" -f $setup, $size)
 
 if ($Zip) {
-    $zip = Join-Path $root "dist\Dictum-$version-portable.zip"
-    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+    $zipPath = Join-Path $root "dist\Dictum-$version-portable.zip"
+    if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     Write-Host 'Упаковываю переносимый zip...'
-    Compress-Archive -LiteralPath $pkg -DestinationPath $zip -CompressionLevel Optimal
-    Write-Host ("Zip: {0} ({1} МБ)" -f $zip, [math]::Round((Get-Item -LiteralPath $zip).Length / 1MB))
+    Compress-Archive -LiteralPath $pkg -DestinationPath $zipPath -CompressionLevel Optimal
+    Write-Host ("Zip: {0} ({1} МБ)" -f $zipPath, [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB))
 }

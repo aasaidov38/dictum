@@ -31,7 +31,7 @@ def _decode(raw: bytes) -> str:
         return raw.decode("cp1251", "replace")
 
 
-def run_capture(exe: Path, args: list[str], timeout: int = 300) -> tuple[str, int, int]:
+def run_capture(exe: Path, args: list[str], timeout: int = 120) -> tuple[str, int, int]:
     """Запускает exe с перенаправлением в файл, а не в трубу.
 
     Через трубу оконный exe не видит стандартный вывод и печатает только полосы
