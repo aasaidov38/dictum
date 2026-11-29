@@ -58,9 +58,10 @@ scp dist\Dictum-0.1.1-portable.zip dist\Dictum-0.1.1-portable.zip.sha256 assista
 curl.exe -I https://dictum.saidov.dev/download/Dictum-0.1.1-setup.exe
 ```
 
-GitHub Pages здесь не используется: репозиторий с кодом приложения приватный,
-а страница живёт на своём сервере. Публичное зеркало `aasaidov38/dictum-site`
-и файл `CNAME` удалены — если понадобится снова, это отдельное решение.
+GitHub Pages не используется: страницу отдаёт Caddy на VPS `assistant`, а файлы
+для скачивания лежат рядом, в `download/`. Публичное зеркало
+`aasaidov38/dictum-site` и файл `CNAME` удалены — если понадобится снова, это
+отдельное решение.
 
 ## Ограничения
 
