@@ -86,6 +86,8 @@ Source: "{#SourceDir}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignorever
 ; Имя памятки по-русски: в [Files] используем маску, чтобы не зависеть от
 ; того, как компилятор разбирает кириллицу в пути на этапе компиляции.
 Source: "{#SourceDir}\README*.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Лицензии: MIT на код и полные тексты LGPL-3.0/GPL-3.0 для pynput и pystray.
+Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Пользовательские данные: не перезаписываются при обновлении и не удаляются молча.
 Source: "{#SourceDir}\data\config.json"; DestDir: "{app}\data"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "{#SourceDir}\data\models\*"; DestDir: "{app}\data\models"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs nocompression

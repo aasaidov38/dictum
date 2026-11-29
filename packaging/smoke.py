@@ -13,27 +13,70 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _decode(raw: bytes) -> str:
+    """Сборка пишет UTF-8, но старые сборки в перенаправленный вывод писали cp1251."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1251", "replace")
+
+
 def run_capture(exe: Path, args: list[str], timeout: int = 300) -> tuple[str, int, int]:
-    t0 = time.perf_counter()
-    proc = subprocess.run([str(exe), *args], cwd=str(ROOT), capture_output=True, timeout=timeout)
-    ms = int((time.perf_counter() - t0) * 1000)
-    out = proc.stdout.decode("utf-8", "replace")
-    err = proc.stderr.decode("utf-8", "replace")
-    text = (out + err).strip()
-    return text, proc.returncode, ms
+    """Запускает exe с перенаправлением в файл, а не в трубу.
+
+    Через трубу оконный exe не видит стандартный вывод и печатает только полосы
+    загрузки весов. С файлом вывод доходит целиком — так же, как у пользователя
+    в терминале.
+    """
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".txt")
+    tmp.close()
+    try:
+        t0 = time.perf_counter()
+        # stdout — файл, а не труба: так exe видит дескриптор и печатает всё.
+        with open(tmp.name, "wb") as fh:
+            proc = subprocess.run(
+                [str(exe), *args],
+                cwd=str(ROOT),
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+            )
+        ms = int((time.perf_counter() - t0) * 1000)
+        text = _decode(Path(tmp.name).read_bytes()).strip()
+        return text, proc.returncode, ms
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
 
 
 NOISE = ("Loading weights:", "it/s]", "s/it]")
 # Строки, которые меняются от запуска к запуску: время, задержки, путь к модели.
 VOLATILE = ("время:", "· ", "пунктуация восстановлена", "секунд")
+
+
+def transcript(text: str) -> str:
+    """Только расшифровка, без служебных строк.
+
+    Служебных строк («движок:», «вход:») хватает, чтобы пройти порог по длине,
+    даже когда распознавание вернуло пустоту. Поэтому проверяем строку «выход:».
+    """
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line.strip().startswith("выход:"):
+            return line.split(":", 1)[1].strip()
+    return norm(text)
+
 
 
 def norm(text: str) -> str:
@@ -87,10 +130,10 @@ def main(argv: list[str] | None = None) -> int:
             text, code, ms = run_capture(exe, ["file", str(wav), *extra])
             suffix = "" if engine == "auto" else f".{engine}"
             (outdir / f"{wav.stem}{suffix}.txt").write_text(text, encoding="utf-8")
-            ok = code == 0 and len(norm(text)) > 40
-            rows.append((wav.name, engine, ms, "ok" if ok else f"СБОЙ (код {code})"))
+            ok = code == 0 and len(transcript(text)) > 10
+            rows.append((wav.name, engine, ms, "ok" if ok else f"СБОЙ (код {code}, {len(transcript(text))} символов)"))
             if not ok:
-                problems.append(f"{wav.name} [{engine}]: код {code}, {len(norm(text))} символов")
+                problems.append(f"{wav.name} [{engine}]: код {code}, расшифровка «{transcript(text)[:80]}»")
                 continue
             if args.compare and args.baseline is not None and engine == "auto":
                 ref = args.baseline / f"{wav.stem}.baseline.txt"

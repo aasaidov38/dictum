@@ -1,0 +1,183 @@
+name: Релиз
+
+# Собирает установщик и портативный архив из исходников.
+#
+# Тег v* -> сборка и публикация GitHub-релиза с файлами и SHA256SUMS.txt.
+# Ручной запуск -> только сборка и проверка, без релиза: так проверяется, что
+# сборка на чистой машине проходит, не трогая уже опубликованные файлы.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Исходники
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # install.ps1 создаёт .venv, ставит зависимости и по умолчанию прогоняет
+      # pytest: если тесты красные, дальше сборка не пойдёт.
+      - name: Окружение, зависимости и тесты
+        shell: pwsh
+        run: ./install.ps1 -WithGigaAM
+
+      # build.ps1 ничего не скачивает: он копирует готовые веса. На раннере их нет.
+      - name: Веса моделей (~1,7 ГБ)
+        shell: pwsh
+        run: ./packaging/fetch-models.ps1
+
+      - name: Пакет приложения
+        shell: pwsh
+        run: ./build.ps1 -NoZip
+
+      # Дымовая проверка собранного exe: 8 эталонных WAV, каждый должен дать
+      # осмысленный текст. Ловит сломанный пакет до того, как он станет релизом.
+      - name: Проверка пакета на эталонных WAV
+        shell: pwsh
+        run: ./.venv/Scripts/python.exe packaging/smoke.py --exe dist/dictum/dictum.exe --out .dev/smoke --engines gigaam,whisper
+
+      # --- Подпись кода ---------------------------------------------------
+      # Шаги включаются, когда заданы переменные репозитория SignPath:
+      #   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
+      # и секрет SIGNPATH_API_TOKEN. Пока заявка в SignPath Foundation не
+      # одобрена, переменных нет и шаги пропускаются: сборка идёт без подписи.
+      - name: Выгрузка exe для подписи
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        id: unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exe
+          path: dist/dictum/dictum.exe
+          retention-days: 1
+
+      - name: Подпись dictum.exe
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+
+      - name: Подписанный exe обратно в пакет
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        shell: pwsh
+        run: Copy-Item signed-exe/dictum.exe dist/dictum/dictum.exe -Force
+
+      # --- Установщик -----------------------------------------------------
+      - name: Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Установщик и портативный архив
+        shell: pwsh
+        run: ./packaging/make-installer.ps1 -SkipBuild -Zip
+
+      # Установщик тоже подписывается, но только когда подпись настроена:
+      # артефакт весит 1,82 ГБ, это близко к пределу артефакта в 2 ГБ.
+      - name: Выгрузка установщика для подписи
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup
+          path: dist/Dictum-*-setup.exe
+          retention-days: 1
+
+      - name: Подпись установщика
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-setup
+
+      - name: Подписанный установщик на место
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        shell: pwsh
+        run: |
+          $unsigned = Get-ChildItem dist -Filter 'Dictum-*-setup.exe' | Select-Object -First 1
+          $signed = Get-ChildItem signed-setup -Filter *.exe | Select-Object -First 1
+          Copy-Item $signed.FullName (Join-Path dist $unsigned.Name) -Force
+
+      # --- Итоги ----------------------------------------------------------
+      - name: Контрольные суммы
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem dist/Dictum-*.exe, dist/Dictum-*.zip | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $lines | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Проверка подписи, если она есть
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem dist/Dictum-*-setup.exe, dist/dictum/dictum.exe | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            "{0}: {1} ({2})" -f $_.Name, $sig.Status, $sig.SignerCertificate.Subject
+            if ($sig.Status -ne 'Valid') { $bad++ }
+          }
+          if ($bad -gt 0) { throw "Подпись недействительна у файлов: $bad" }
+
+      - name: Сводка
+        shell: pwsh
+        env:
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        run: |
+          $rows = Get-ChildItem dist/Dictum-* | ForEach-Object { "| $($_.Name) | $($_.Length) байт |" }
+          Add-Content $env:GITHUB_STEP_SUMMARY "## Dictum $env:GITHUB_REF_NAME"
+          Add-Content $env:GITHUB_STEP_SUMMARY ""
+          Add-Content $env:GITHUB_STEP_SUMMARY "| файл | размер |"
+          Add-Content $env:GITHUB_STEP_SUMMARY "| --- | --- |"
+          $rows | ForEach-Object { Add-Content $env:GITHUB_STEP_SUMMARY $_ }
+          if (-not $env:SIGNPATH_PROJECT_SLUG) {
+            Add-Content $env:GITHUB_STEP_SUMMARY ""
+            Add-Content $env:GITHUB_STEP_SUMMARY "Подпись не настроена: файлы без подписи."
+          }
+
+      - name: Публикация релиза
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $assets = @(
+            (Get-ChildItem dist/Dictum-*-setup.exe).FullName
+            (Get-ChildItem dist/Dictum-*-portable.zip).FullName
+            (Resolve-Path dist/SHA256SUMS.txt).Path
+          )
+          gh release create $tag @assets --title "Dictum $tag" --generate-notes

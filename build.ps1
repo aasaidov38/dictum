@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Собирает переносимый пакет Dictum (PyInstaller, one-folder) в <OutDir>\dictum.
 .DESCRIPTION
@@ -121,6 +121,16 @@ $readmeSrc = Join-Path $root 'packaging\README-perenos.txt'
 if (-not (Test-Path -LiteralPath $readmeSrc)) { throw "Нет шаблона памятки: $readmeSrc" }
 $text = [IO.File]::ReadAllText($readmeSrc, [Text.Encoding]::UTF8).Replace('{VERSION}', $version)
 [IO.File]::WriteAllText((Join-Path $pkg $readmeName), $text, (New-Object Text.UTF8Encoding($true)))
+
+# 3б. Лицензии: MIT на код и тексты сторонних лицензий (LGPL у pynput и pystray).
+# Без них установщик раздаёт LGPL-компоненты без положенного уведомления.
+$licSrc = Join-Path $root 'packaging\licenses'
+if (-not (Test-Path -LiteralPath $licSrc)) { throw "Нет папки лицензий: $licSrc" }
+$licDst = Join-Path $pkg 'licenses'
+if (Test-Path -LiteralPath $licDst) { Remove-Item -LiteralPath $licDst -Recurse -Force }
+Copy-Item -LiteralPath $licSrc -Destination $licDst -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $licDst 'LICENSE-Dictum.txt') -Force
+Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY.md') -Destination (Join-Path $licDst 'THIRD-PARTY.md') -Force
 
 # 4. Итог
 Write-Host ("Папка пакета: {0} ({1} МБ)" -f $pkg, (Get-DirMB $pkg))

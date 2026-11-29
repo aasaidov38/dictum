@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Собирает установщик Dictum (Inno Setup) из готового пакета dist\dictum.
 .DESCRIPTION

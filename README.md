@@ -1,5 +1,7 @@
 # Dictum
 
+[![Релиз](https://github.com/aasaidov38/dictum/actions/workflows/release.yml/badge.svg)](https://github.com/aasaidov38/dictum/actions/workflows/release.yml)
+
 Dictum распознаёт русскую речь локально в Windows, обрабатывает текст и вставляет его в активное окно. По умолчанию зажмите правый Ctrl, произнесите фразу и отпустите клавишу.
 
 Сайт проекта — https://dictum.saidov.dev, там же установщик и портативный архив для Windows без Python. Исходный код открыт по лицензии MIT, вопросы и ошибки — в [issues](https://github.com/aasaidov38/dictum/issues).
