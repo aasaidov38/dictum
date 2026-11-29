@@ -53,6 +53,19 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -NoZip
 
+      # SignPath привязывает подпись к продукту и версии, записанным в самом
+      # файле. Проверяем, что ресурс версии действительно попал в exe, а не
+      # только в packaging/version_info.txt: если PyInstaller его потеряет,
+      # подпись в будущем не пройдёт по ограничениям артефакта.
+      - name: Ресурс версии в exe
+        shell: pwsh
+        run: |
+          $vi = (Get-Item dist/dictum/dictum.exe).VersionInfo
+          $app = (Select-String -LiteralPath dictum/__init__.py -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion) ProductName=$($vi.ProductName)"
+          if ($vi.ProductName -ne 'Dictum') { throw "ProductName: '$($vi.ProductName)'" }
+          if ($vi.ProductVersion -ne $app) { throw "ProductVersion $($vi.ProductVersion) != $app" }
+
       # Дымовая проверка собранного exe: 8 эталонных WAV, каждый должен дать
       # осмысленный текст. Ловит сломанный пакет до того, как он станет релизом.
       - name: Проверка пакета на эталонных WAV
