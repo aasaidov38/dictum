@@ -23,16 +23,16 @@ site/
 ## Где лежит установщик
 
 Рядом с сайтом, в подкаталоге `download/`. Ссылки в `index.html` относительные
-(`/download/Dictum-0.1.0-setup.exe`), поэтому файлы и страница живут на одном
+(`/download/Dictum-0.1.1-setup.exe`), поэтому файлы и страница живут на одном
 хосте и на одном домене.
 
 ```
 /opt/caddy/sites/dictum/
   index.html  style.css  img/
-  download/Dictum-0.1.0-setup.exe          1,7 ГБ
-  download/Dictum-0.1.0-setup.exe.sha256
-  download/Dictum-0.1.0-portable.zip       1,6 ГБ
-  download/Dictum-0.1.0-portable.zip.sha256
+  download/Dictum-0.1.1-setup.exe          1,7 ГБ
+  download/Dictum-0.1.1-setup.exe.sha256
+  download/Dictum-0.1.1-portable.zip       1,6 ГБ
+  download/Dictum-0.1.1-portable.zip.sha256
 ```
 
 В контейнере Caddy этот каталог виден как `/srv/sites/dictum` — так написано
@@ -47,15 +47,15 @@ scp site\index.html site\style.css assistant:/opt/caddy/sites/dictum/
 scp site\img\* assistant:/opt/caddy/sites/dictum/img/
 
 # файлы для скачивания (сначала собрать: packaging\make-installer.ps1)
-scp dist\Dictum-0.1.0-setup.exe dist\Dictum-0.1.0-setup.exe.sha256 assistant:/opt/caddy/sites/dictum/download/
-scp dist\Dictum-0.1.0-portable.zip dist\Dictum-0.1.0-portable.zip.sha256 assistant:/opt/caddy/sites/dictum/download/
+scp dist\Dictum-0.1.1-setup.exe dist\Dictum-0.1.1-setup.exe.sha256 assistant:/opt/caddy/sites/dictum/download/
+scp dist\Dictum-0.1.1-portable.zip dist\Dictum-0.1.1-portable.zip.sha256 assistant:/opt/caddy/sites/dictum/download/
 ```
 
 Сертификат Let's Encrypt Caddy выпускает и продлевает сам, отдельной настройки
 не требует. Проверка после выкладки:
 
 ```powershell
-curl.exe -I https://dictum.saidov.dev/download/Dictum-0.1.0-setup.exe
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.1.1-setup.exe
 ```
 
 GitHub Pages здесь не используется: репозиторий с кодом приложения приватный,

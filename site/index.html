@@ -25,6 +25,7 @@
       <a href="#how">Как работает</a>
       <a href="#quality">Качество</a>
       <a href="#install">Установка</a>
+      <a href="#signing">Подпись</a>
       <a href="#faq">Вопросы</a>
     </nav>
   </div>
@@ -38,13 +39,13 @@
     <h1>Наговариваете — получаете готовый текст</h1>
     <p class="lead">Dictum слушает правый Ctrl, распознаёт русскую речь на этом же компьютере и вставляет текст с запятыми и заглавными в любое окно. Звук никуда не отправляется.</p>
     <div class="hero-actions">
-      <a class="btn" href="/download/Dictum-0.1.0-setup.exe">Скачать установщик</a>
+      <a class="btn" href="/download/Dictum-0.1.1-setup.exe">Скачать установщик</a>
       <a class="btn ghost" href="#how">Как это работает</a>
     </div>
-    <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,2 ГБ на диске, интернет не нужен.</p>
+    <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,4 ГБ на диске, интернет не нужен.</p>
 
     <div class="facts">
-      <div><b>2,2 ГБ</b><span>занимает вместе с моделями</span></div>
+      <div><b>2,4 ГБ</b><span>занимает вместе с моделями</span></div>
       <div><b>2,9 %</b><span>ошибок в символах, GigaAM</span></div>
       <div><b>x3,4</b><span>быстрее реального времени</span></div>
       <div><b>0</b><span>сетевых запросов при диктовке</span></div>
@@ -154,7 +155,7 @@
       <article>
         <span class="n">01</span>
         <h3>Скачать и запустить</h3>
-        <p>Один файл на 1,7 ГБ, при установке нужно 2,6 ГБ свободного места. Права администратора не нужны: программа ставится в папку пользователя. Windows покажет «Система Windows защитила ваш компьютер» — файл не подписан, «Подробнее» → «Выполнить в любом случае».</p>
+        <p>Один файл на 1,9 ГБ, при установке нужно около 4,5 ГБ свободного места. Права администратора не нужны: программа ставится в папку пользователя. Windows покажет «Система Windows защитила ваш компьютер» — текущая сборка не подписана, «Подробнее» → «Выполнить в любом случае». Почему так и когда появится подпись — раздел «Code signing policy» ниже.</p>
       </article>
       <article>
         <span class="n">02</span>
@@ -171,12 +172,12 @@
       <article>
         <h3>Установщик</h3>
         <p>Ярлык на рабочем столе и в меню «Пуск», запись в списке установленных программ, запуск при входе по желанию. Права администратора не нужны.</p>
-        <div class="file"><a class="btn" href="/download/Dictum-0.1.0-setup.exe">Скачать установщик</a><div class="meta"><span class="size">1,7 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.0-setup.exe.sha256">sha256</a></div></div>
+        <div class="file"><a class="btn" href="/download/Dictum-0.1.1-setup.exe">Скачать установщик</a><div class="meta"><span class="size">1,9 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.1-setup.exe.sha256">sha256</a></div></div>
       </article>
       <article>
         <h3>Портативная</h3>
         <p>Один архив: распаковать в любую папку и запустить <span class="num">dictum.exe</span>. Ничего не устанавливается и ничего не пишется в реестр — удобно с флешки.</p>
-        <div class="file"><a class="btn ghost" href="/download/Dictum-0.1.0-portable.zip">Скачать архив</a><div class="meta"><span class="size">1,6 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.0-portable.zip.sha256">sha256</a></div></div>
+        <div class="file"><a class="btn ghost" href="/download/Dictum-0.1.1-portable.zip">Скачать архив</a><div class="meta"><span class="size">1,9 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.1-portable.zip.sha256">sha256</a></div></div>
       </article>
     </div>
     <div class="hero-actions" style="margin-top: 32px;">
@@ -185,19 +186,48 @@
   </div>
 </section>
 
+<section id="signing">
+  <div class="wrap">
+    <p class="mono">[ 06 / подпись ]</p>
+    <h2>Code signing policy</h2>
+    <p>Сборки Dictum подписываются бесплатной подписью кода для открытых проектов: <b>free code signing provided by SignPath.io, certificate by SignPath Foundation</b>. Ключ подписи хранится на HSM у SignPath и не лежит ни в репозитории, ни у автора, поэтому подпись подтверждает не личность автора, а происхождение файла: он собран на GitHub Actions из исходников <a href="https://github.com/aasaidov38/dictum">aasaidov38/dictum</a> по тегу релиза.</p>
+    <ul>
+      <li><b>Сейчас подписи нет.</b> Заявка в SignPath Foundation ещё не отправлена: для исполняемых программ там смотрят на репутацию проекта, а он выпущен недавно. Текущая сборка 0.1.1 не подписана, Windows покажет «Неизвестный издатель».</li>
+      <li><b>Что будет подписано:</b> <span class="num">dictum.exe</span> и установщик <span class="num">Dictum-0.1.1-setup.exe</span>. Портативный архив не подписывается, но внутри него лежит подписанный <span class="num">dictum.exe</span>.</li>
+      <li><b>Метаданные файла:</b> имя и версия продукта прописаны в самом exe (<span class="num">ProductName=Dictum</span>, <span class="num">ProductVersion=0.1.1</span>) и совпадают в каждой сборке — по ним подпись привязывается к конкретному продукту.</li>
+    </ul>
+    <div class="cols">
+      <div>
+        <h3>Кто отвечает</h3>
+        <ul>
+          <li><b>Коммиты и ревью</b> — <a href="https://github.com/aasaidov38">@aasaidov38</a>, единственный мейнтейнер: пишет в <span class="num">main</span> и рассматривает pull request'ы.</li>
+          <li><b>Одобрение подписи</b> — <a href="https://github.com/aasaidov38">@aasaidov38</a>: каждый релиз подтверждается вручную.</li>
+          <li>Двухфакторная аутентификация включена и на GitHub, и в SignPath.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Приватность</h3>
+        <p>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.</p>
+        <p>Единственное исключение — если вы сами подключили ключ языковой модели: тогда в сеть уходит распознанный текст. Звук не уходит никогда. Подробнее — раздел <a href="#privacy">«Приватность»</a>.</p>
+      </div>
+    </div>
+    <p class="hero-note">Полная политика и список подписываемых файлов: <a href="https://github.com/aasaidov38/dictum/blob/main/docs/CODE_SIGNING.md">docs/CODE_SIGNING.md</a>. Хеши файлов опубликованы рядом со ссылками на скачивание.</p>
+  </div>
+</section>
+
 <section id="faq">
   <div class="wrap">
-    <p class="mono">[ 06 / вопросы ]</p>
+    <p class="mono">[ 07 / вопросы ]</p>
     <h2>Что обычно спрашивают</h2>
 
     <details open>
       <summary>Почему Windows и антивирус ругаются на программу</summary>
-      <p>Файл не подписан сертификатом подписи кода, поэтому SmartScreen показывает предупреждение — это ограничение, а не признак проблемы. Антивирус иногда реагирует на слежение за клавиатурой: так работает глобальная горячая клавиша. Добавьте папку программы в исключения.</p>
+      <p>Файл не подписан сертификатом подписи кода: подпись включает SignPath Foundation, но заявка ещё не отправлена — подробности в разделе <a href="#signing">«Code signing policy»</a>. Поэтому SmartScreen показывает предупреждение; это ограничение, а не признак проблемы. Антивирус иногда реагирует на слежение за клавиатурой: так работает глобальная горячая клавиша. Добавьте папку программы в исключения.</p>
     </details>
 
     <details>
       <summary>Сколько занимает и нужна ли видеокарта</summary>
-      <p>Около 2,2 ГБ вместе с тремя моделями: распознавание GigaAM, запасной whisper и пунктуация. Видеокарта не нужна, всё считается на процессоре.</p>
+      <p>Около 2,4 ГБ вместе с тремя моделями: распознавание GigaAM, запасной whisper и пунктуация. Видеокарта не нужна, всё считается на процессоре.</p>
     </details>
 
     <details>

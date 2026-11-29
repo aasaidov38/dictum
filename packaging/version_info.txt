@@ -1,0 +1,52 @@
+# Ресурс версии для dictum.exe. Читается PyInstaller при сборке (dictum.spec,
+# параметр version=). Без него exe остаётся без метаданных, и SignPath не может
+# применить правило «имя и версия продукта одинаковы в каждой сборке».
+#
+# Файл должен оставаться обычным Python-литералом: PyInstaller исполняет его
+# через exec и читает в UTF-8. Русская таблица строк (041904B0) нужна, чтобы
+# «Свойства → Подробнее» в русской Windows показывала описание по-русски.
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(0, 1, 1, 0),
+    prodvers=(0, 1, 1, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        "040904B0",
+        [
+          StringStruct("CompanyName", "Aleksandr Saidov"),
+          StringStruct("FileDescription", "Dictum - offline Russian speech dictation"),
+          StringStruct("FileVersion", "0.1.1"),
+          StringStruct("InternalName", "dictum"),
+          StringStruct("LegalCopyright", "MIT License, Aleksandr Saidov, 2026"),
+          StringStruct("OriginalFilename", "dictum.exe"),
+          StringStruct("ProductName", "Dictum"),
+          StringStruct("ProductVersion", "0.1.1"),
+          StringStruct("Comments", "https://dictum.saidov.dev"),
+        ]
+      ),
+      StringTable(
+        "041904B0",
+        [
+          StringStruct("CompanyName", "Александр Саидов"),
+          StringStruct("FileDescription", "Dictum — диктовка с распознаванием русской речи"),
+          StringStruct("FileVersion", "0.1.1"),
+          StringStruct("InternalName", "dictum"),
+          StringStruct("LegalCopyright", "Лицензия MIT, Александр Саидов, 2026"),
+          StringStruct("OriginalFilename", "dictum.exe"),
+          StringStruct("ProductName", "Dictum"),
+          StringStruct("ProductVersion", "0.1.1"),
+          StringStruct("Comments", "https://dictum.saidov.dev"),
+        ]
+      ),
+    ]),
+    VarFileInfo([VarStruct("Translation", [1033, 1200, 1049, 1200])]),
+  ]
+)

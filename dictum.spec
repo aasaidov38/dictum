@@ -53,6 +53,10 @@ pyz = PYZ(a.pure)
 
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="dictum",
           icon=os.path.join(ROOT, "packaging", "dictum.ico"),
+          # Метаданные версии: ProductName/ProductVersion в ресурсе exe. Без них
+          # файл не отличить от чужой сборки, а SignPath не может проверить, что
+          # подписывается именно этот продукт и эта версия.
+          version=os.path.join(ROOT, "packaging", "version_info.txt"),
           debug=False, strip=False, upx=False, console=False)
 
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="dictum")

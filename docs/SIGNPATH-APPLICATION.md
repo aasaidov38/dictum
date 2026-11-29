@@ -1,53 +1,73 @@
-# Заявка в SignPath Foundation: что заполнять
+# Заявка в SignPath Foundation: готовые значения полей
 
-Черновик ответов для формы https://signpath.org (Foundation → apply). Подавать
-после того, как сборка в CI отработала хотя бы один раз: SignPath смотрит на
-проект целиком, и рабочая сборка из исходников — главный аргумент.
+Форма: <https://signpath.org/apply>. Логин не нужен, это публичная форма HubSpot
+внутри iframe; отправка требует пройти reCAPTCHA. Ниже — значения, которые
+вписываются один в один. Обязательные поля помечены `*`.
 
-## Что понадобится
+## Поля
 
-- Аккаунт SignPath (бесплатный), привязанный к GitHub-аккаунту владельца репозитория.
-- Публичный репозиторий: https://github.com/aasaidov38/dictum
-- Лицензия: MIT (`LICENSE`).
-- Политика подписи: [docs/CODE_SIGNING.md](CODE_SIGNING.md).
-- Подтверждение, что в проекте включена двухфакторная аутентификация GitHub.
+| поле | значение |
+| --- | --- |
+| Project Name`*` | `Dictum` |
+| Repository URL`*` | `https://github.com/aasaidov38/dictum` |
+| Homepage URL`*` | `https://dictum.saidov.dev` |
+| Download URL | `https://dictum.saidov.dev/#install` |
+| Privacy Policy URL | `https://dictum.saidov.dev/#privacy` |
+| Wikipedia URL | — (оставить пустым) |
+| Tagline`*` | `Offline Russian speech dictation for Windows: speech is recognized on the user's own computer and pasted into any window.` |
+| Category`*` | `Productivity` |
+| Description`*` | см. ниже |
+| Reputation`*` | см. ниже |
+| Maintainer Type | `Individual maintainer(s)` |
+| Build System`*` | `GitHub Actions` |
+| First Name`*` | `Aleksandr` |
+| Last Name`*` | `Saidov` |
+| Email`*` | `me@saidov.dev` |
+| Company Name | — (оставить пустым) |
+| Primary Discovery Channel`*` | `Organic search` |
+| Please specify the exact source | `Web search for free code signing for open source projects, found signpath.org` |
 
-## Ответы по пунктам
+Галочки: согласие с Code of Conduct (`*`) и согласие на обработку данных (`*`).
+Вторую, «I agree to receive other communications», не ставим.
 
-**Project name:** Dictum
+## Description
 
-**Project description (en):**
-Dictum is a local, offline speech dictation app for Windows. It recognizes
-Russian speech with GigaAM (fallback: faster-whisper), restores punctuation
-with a local BERT model, and inserts the text into the active window on a
-hotkey. Python + PyInstaller, one-folder build, Inno Setup installer, no
-server component.
+> Dictum is a local dictation app for Windows 10 and 11. The user holds the right
+> Ctrl key, speaks Russian, and receives ready text — with commas, capital letters
+> and filler words removed — pasted into the window that had focus. Speech is
+> recognized by GigaAM (fallback: faster-whisper) and punctuation is restored by
+> a local BERT model, both running on the CPU, offline. The program does not send
+> audio anywhere. It is written in Python, packaged with PyInstaller as a
+> one-folder application, and shipped as an Inno Setup installer; there is no
+> server component, no telemetry and no paid edition. MIT licensed.
 
-**Repository URL:** https://github.com/aasaidov38/dictum
+## Reputation
 
-**License:** MIT — https://github.com/aasaidov38/dictum/blob/main/LICENSE
+Честный текст на текущий момент (проект выпущен в ноябре 2026, публичных
+метрик ещё нет):
 
-**Code signing policy:** https://github.com/aasaidov38/dictum/blob/main/docs/CODE_SIGNING.md
+> Dictum was released in November 2026, so there is no press coverage or download
+> history to link yet. What can be verified today: the project is MIT licensed,
+> every release is built from source in public on GitHub Actions, and the build is
+> gated by 240+ automated tests plus a recognition check on eight reference
+> recordings — the workflow run is public in the repository's Actions tab. The
+> maintainer, Aleksandr Saidov, publishes about automation and hands-on tooling
+> (https://saidov.dev, https://t.me/bez_ruchnoy_raboty) and is the only author of
+> the code base, which is small enough to be reviewed end to end.
 
-**How builds are produced:** GitHub Actions, `.github/workflows/release.yml`,
-windows-latest, from a tag `v*`; steps: `install.ps1` (tests), `fetch-models.ps1`
-(downloads the three model weight sets), `build.ps1` (PyInstaller),
-`packaging/smoke.py` (recognition check on 8 reference WAVs), Inno Setup.
+## Почему заявка ещё не отправлена
 
-**Artifacts to sign:** `dictum.exe` (PyInstaller bootloader inside the package,
-produced by `build.ps1`) and `Dictum-<version>-setup.exe` (Inno Setup installer).
-The portable zip is not signed; it contains the signed `dictum.exe`.
+SignPath в разделе «Common misunderstandings» пишет прямо: сертификат выдают на
+имя SignPath Foundation, поэтому для исполняемых программ нужна проверяемая
+репутация — «we cannot sign binaries based on source code that nobody knows».
+Репозиторий открыт 28 ноября 2026, звёзд, скачиваний и внешних упоминаний нет.
+Отправка сейчас почти наверняка закончится отказом, а отказ — это запись в их
+истории по проекту.
 
-**Third-party components:** all dependencies are OSI-licensed (MIT, BSD,
-Apache-2.0, LGPL-3.0). The model weights are distributed under their own
-licenses and are not part of the signing target. Inventory:
-https://github.com/aasaidov38/dictum/blob/main/THIRD-PARTY.md
-
-**Commercial use:** none. The app is free; there is no paid edition, no
-telemetry, no bundled third-party closed-source components.
-
-**Binary size:** the installer is ~1.8 GB (model weights are bundled for offline
-use). The signing target `dictum.exe` itself is a few megabytes.
+Условие, при котором отправляем: появились реальные следы использования —
+скачивания на сайте, звёзды или обсуждение в репозитории, публикация о программе
+в своём канале. После этого правится только блок Reputation, всё остальное в
+таблице выше остаётся как есть.
 
 ## После одобрения
 
@@ -56,4 +76,21 @@ use). The signing target `dictum.exe` itself is a few megabytes.
 2. Прогнать workflow вручную и убедиться, что шаги подписи отработали, а
    `Get-AuthenticodeSignature` вернул `Valid` для exe и установщика.
 3. Собрать релиз тегом `v*` и проверить, что скачанный установщик показывает
-   издателя вместо «Неизвестный издатель».
+   издателя SignPath Foundation вместо «Неизвестный издатель».
+4. Переписать в [site/index.html](../site/index.html) и
+   [CODE_SIGNING.md](CODE_SIGNING.md) фразу «заявка ещё не отправлена» на
+   «подпись включена», иначе страница будет врать о статусе.
+
+## Что уже сделано под требования SignPath
+
+| требование | где |
+| --- | --- |
+| OSI-лицензия без двойного лицензирования | [LICENSE](../LICENSE), MIT |
+| Сборка из исходников, проверяемая | `.github/workflows/release.yml`, тег `v*` |
+| Выпущенная версия в том виде, который подписываем | релиз `v0.1.1`, тег и GitHub Release |
+| Политика подписи на главной и на странице загрузки | раздел «Code signing policy» на https://dictum.saidov.dev |
+| Фраза «Free code signing provided by SignPath.io, certificate by SignPath Foundation» | [site/index.html](../site/index.html), [CODE_SIGNING.md](CODE_SIGNING.md) |
+| Роли: коммиты, ревью, одобрение подписи | [CODE_SIGNING.md](CODE_SIGNING.md), раздел «Роли в проекте» |
+| Политика приватности | https://dictum.saidov.dev/#privacy |
+| Метаданные ProductName/ProductVersion в подписываемых файлах | `packaging/version_info.txt`, `packaging/installer.iss`; согласованность проверяет `tests/test_version_metadata.py` |
+| Ручное одобрение каждого релиза | approver — @aasaidov38, тег ставится вручную |
