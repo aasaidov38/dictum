@@ -38,7 +38,7 @@
     <h1>Наговариваете — получаете готовый текст</h1>
     <p class="lead">Dictum слушает правый Ctrl, распознаёт русскую речь на этом же компьютере и вставляет текст с запятыми и заглавными в любое окно. Звук никуда не отправляется.</p>
     <div class="hero-actions">
-      <a class="btn" href="https://github.com/aasaidov38/dictum-site/releases/download/v0.1.0/Dictum-0.1.0-setup.exe">Скачать установщик</a>
+      <a class="btn" href="/download/Dictum-0.1.0-setup.exe">Скачать установщик</a>
       <a class="btn ghost" href="#how">Как это работает</a>
     </div>
     <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,2 ГБ на диске, интернет не нужен.</p>
@@ -97,7 +97,7 @@
         <ul>
           <li><b>GigaAM v2</b> — основная модель, обучена на русском целиком. Ошибок в символах 2,9 % на нашем корпусе.</li>
           <li><b>faster-whisper small</b> — запасной вариант на случай сбоя GigaAM. Тот же корпус: 12,9 %.</li>
-          <li>Обе работают на CPU, без видеокарты и без сети. После первого прогрева — около секунды на фразу.</li>
+          <li>Обе работают на CPU, без видеокарты и без сети. После прогрева фраза на четыре секунды распознаётся примерно за секунду, ещё около полусекунды уходит на пунктуацию.</li>
         </ul>
       </div>
       <div>
@@ -111,7 +111,7 @@
       </div>
     </div>
 
-    <figure style="margin-top: 48px;">
+    <figure class="shot-app">
       <img src="img/settings.png" alt="Окно настроек Dictum: горячая клавиша, режим включения, переключатели, микрофон и пунктуация" width="718" height="1009">
       <figcaption>Настройки открываются из значка у часов: горячая клавиша с перехватом нажатия, режим, микрофон, вставка, пунктуация, автозапуск</figcaption>
     </figure>
@@ -167,8 +167,19 @@
         <p>В Windows 11 он прячется под «^». Оттуда открываются настройки, выбор микрофона, горячая клавиша и журнал.</p>
       </article>
     </div>
+    <div class="downloads">
+      <article>
+        <h3>Установщик</h3>
+        <p>Ярлык на рабочем столе и в меню «Пуск», запись в списке установленных программ, запуск при входе по желанию. Права администратора не нужны.</p>
+        <div class="file"><a class="btn" href="/download/Dictum-0.1.0-setup.exe">Скачать установщик</a><div class="meta"><span class="size">1,7 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.0-setup.exe.sha256">sha256</a></div></div>
+      </article>
+      <article>
+        <h3>Портативная</h3>
+        <p>Один архив: распаковать в любую папку и запустить <span class="num">dictum.exe</span>. Ничего не устанавливается и ничего не пишется в реестр — удобно с флешки.</p>
+        <div class="file"><a class="btn ghost" href="/download/Dictum-0.1.0-portable.zip">Скачать архив</a><div class="meta"><span class="size">1,6 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.1.0-portable.zip.sha256">sha256</a></div></div>
+      </article>
+    </div>
     <div class="hero-actions" style="margin-top: 32px;">
-      <a class="btn" href="https://github.com/aasaidov38/dictum-site/releases/download/v0.1.0/Dictum-0.1.0-setup.exe">Скачать Dictum 0.1.0</a>
       <a class="btn ghost" href="#faq">Частые вопросы</a>
     </div>
   </div>
@@ -208,15 +219,6 @@
       <summary>Можно ли пользоваться без интернета</summary>
       <p>Да, интернет не нужен ни при установке, ни при работе. Единственное исключение — если вы сами подключили ключ языковой модели для дополнительной чистки текста.</p>
     </details>
-  </div>
-</section>
-
-<section id="next">
-  <div class="wrap">
-    <p class="mono">[ 07 / что дальше ]</p>
-    <h2>Следующий шаг — лёгкий клиент</h2>
-    <p>Сейчас все модели лежат рядом с программой, поэтому она весит 2,2 ГБ. Следующая версия сможет держать распознавание на сервере: приложение станет в двадцать раз меньше, а качество моделей — не зависеть от мощности ноутбука. Локальный режим при этом останется: офлайн-диктовка никуда не денется.</p>
-    <p class="mono" style="margin-top: 24px;">[ проект документа — docs/CLOUD.md ]</p>
   </div>
 </section>
 

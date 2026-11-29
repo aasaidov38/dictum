@@ -1,7 +1,8 @@
 # Сайт dictum.saidov.dev
 
 Готовая статическая страница: `index.html`, `style.css`, картинки в `img/`.
-Сборка не нужна — это обычные файлы, которые можно положить на любой хостинг.
+Сборка не нужна — это обычные файлы, которые отдаёт Caddy на своём сервере
+`assistant` (VPS 95.81.74.236, домен `dictum.saidov.dev` смотрит туда же).
 
 ## Что где лежит
 
@@ -9,7 +10,6 @@
 site/
   index.html          страница целиком
   style.css           стиль по брендбуку «Без ручной работы»
-  CNAME               домен для GitHub Pages: dictum.saidov.dev
   img/dictum-256.png  иконка (из packaging/make_icon.py)
   img/settings.png    окно настроек (реальный снимок)
   img/widget-*.png    виджет в трёх состояниях (реальные снимки)
@@ -22,45 +22,48 @@ site/
 
 ## Где лежит установщик
 
-Не рядом с сайтом. GitHub Pages отдаёт не больше 1 ГБ на сайт и 100 МБ на
-файл, поэтому установщик (1,7 ГБ) опубликован отдельно — как файл релиза
-в публичном репозитории `aasaidov38/dictum-site`:
+Рядом с сайтом, в подкаталоге `download/`. Ссылки в `index.html` относительные
+(`/download/Dictum-0.1.0-setup.exe`), поэтому файлы и страница живут на одном
+хосте и на одном домене.
 
 ```
-https://github.com/aasaidov38/dictum-site/releases/download/v0.1.0/Dictum-0.1.0-setup.exe
+/opt/caddy/sites/dictum/
+  index.html  style.css  img/
+  download/Dictum-0.1.0-setup.exe          1,7 ГБ
+  download/Dictum-0.1.0-setup.exe.sha256
+  download/Dictum-0.1.0-portable.zip       1,6 ГБ
+  download/Dictum-0.1.0-portable.zip.sha256
 ```
 
-Именно на этот адрес ведут обе кнопки «Скачать» в `index.html`. Если версия
-меняется, обновите обе ссылки и имя тега в них.
+В контейнере Caddy этот каталог виден как `/srv/sites/dictum` — так написано
+в Caddyfile. Выкладывались файлы в `/opt/caddy/sites/dictum`, то есть ровно в
+тот каталог, который смонтирован в контейнер.
 
-Обновление файла релиза:
+## Как выложить обновление
 
 ```powershell
-packaging\make-installer.ps1                       # соберёт dist\Dictum-<версия>-setup.exe
-gh release upload v<версия> --repo aasaidov38/dictum-site dist\Dictum-<версия>-setup.exe --clobber
+# страница и картинки
+scp site\index.html site\style.css assistant:/opt/caddy/sites/dictum/
+scp site\img\* assistant:/opt/caddy/sites/dictum/img/
+
+# файлы для скачивания (сначала собрать: packaging\make-installer.ps1)
+scp dist\Dictum-0.1.0-setup.exe dist\Dictum-0.1.0-setup.exe.sha256 assistant:/opt/caddy/sites/dictum/download/
+scp dist\Dictum-0.1.0-portable.zip dist\Dictum-0.1.0-portable.zip.sha256 assistant:/opt/caddy/sites/dictum/download/
 ```
 
-## Публикация на GitHub Pages
+Сертификат Let's Encrypt Caddy выпускает и продлевает сам, отдельной настройки
+не требует. Проверка после выкладки:
 
-Сайт уже опубликован: **https://aasaidov38.github.io/dictum-site/**
-(репозиторий `aasaidov38/dictum-site`, источник Pages — ветка `main`, корень).
+```powershell
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.1.0-setup.exe
+```
 
-Репозиторий сайта намеренно отдельный и публичный: репозиторий с кодом
-приложения закрыт, а страница должна открываться у всех. Обновление — обычный
-`git push` в `dictum-site`, Pages пересобирает страницу сам.
-
-Домен `dictum.saidov.dev` подключается к этому репозиторию (Settings → Pages →
-Custom domain, файл `CNAME` в корне `dictum-site`) и настраивается там, где
-живёт DNS домена `saidov.dev`: запись `CNAME dictum → aasaidov38.github.io`.
-Сам поддомен этим репозиторием не создаётся — нужен доступ к регистратору
-или DNS-провайдеру. В основном репозитории `CNAME` и workflow `Pages` лежат
-готовыми на случай переезда сайта туда.
+GitHub Pages здесь не используется: репозиторий с кодом приложения приватный,
+а страница живёт на своём сервере. Публичное зеркало `aasaidov38/dictum-site`
+и файл `CNAME` удалены — если понадобится снова, это отдельное решение.
 
 ## Ограничения
 
-* Пока репозиторий приватный, ссылка на файл релиза скачивается только после
-  входа в GitHub. Для сторонних посетителей скачивание заработает после того,
-  как репозиторий станет публичным.
 * Шрифты Golos Text и JetBrains Mono подключаются с Google Fonts. Без интернета
   страница покажет системные — вёрстка не разъедется, но вид будет проще.
 * Цифры на странице (размер, CER, скорость) взяты из замеров этой сборки.
