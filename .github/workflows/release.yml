@@ -181,6 +181,33 @@ jobs:
             Add-Content $env:GITHUB_STEP_SUMMARY "Подпись не настроена: файлы без подписи."
           }
 
+      # Тело релиза собирается из packaging/release-body.md: что это за
+      # программа, файлы, установка, «Code signing policy», проверка хешей.
+      # Эти блоки одинаковы для всех версий, меняются номер и список изменений
+      # (он берётся из коммитов между тегами). Страница релиза — она же страница
+      # скачивания, а SignPath требует термин «Code signing policy», точную фразу
+      # про SignPath Foundation и роли именно на ней, поэтому тело не оставляем
+      # на --generate-notes: там была одна строка Compare.
+      - name: Тело релиза
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag -replace '^v', ''
+          $prev = git describe --tags --abbrev=0 ('{0}^' -f $tag)
+          if ($LASTEXITCODE -eq 0 -and $prev) {
+            $changes = (git log --format='- %s' "$prev..$tag") -join "`n"
+            $compare = "`n**Full Changelog**: https://github.com/aasaidov38/dictum/compare/$prev...$tag`n"
+            "Изменения с $prev"
+          } else {
+            $changes = '- Первый публичный релиз.'
+            $compare = ''
+            "Предыдущего тега нет"
+          }
+          $body = (Get-Content packaging/release-body.md -Raw).Replace('{{VERSION}}', $version).Replace('{{CHANGES}}', $changes) + $compare
+          $body | Set-Content dist/RELEASE-BODY.md -Encoding utf8NoBOM
+          "Тело релиза: $($body.Length) знаков"
+
       - name: Публикация релиза
         if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
@@ -193,4 +220,4 @@ jobs:
             (Get-ChildItem dist/Dictum-*-portable.zip).FullName
             (Resolve-Path dist/SHA256SUMS.txt).Path
           )
-          gh release create $tag @assets --title "Dictum $tag" --generate-notes
+          gh release create $tag @assets --title "Dictum $tag" --notes-file dist/RELEASE-BODY.md
