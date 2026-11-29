@@ -29,9 +29,9 @@ site/
 ```
 /opt/caddy/sites/dictum/
   index.html  style.css  img/
-  download/Dictum-0.1.1-setup.exe          1,7 ГБ
+  download/Dictum-0.1.1-setup.exe          2,0 ГБ
   download/Dictum-0.1.1-setup.exe.sha256
-  download/Dictum-0.1.1-portable.zip       1,6 ГБ
+  download/Dictum-0.1.1-portable.zip       1,9 ГБ
   download/Dictum-0.1.1-portable.zip.sha256
 ```
 
