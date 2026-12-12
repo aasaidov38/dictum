@@ -17,6 +17,12 @@ import pytest
 
 from dictum import update as up
 
+# Версия «из будущего»: тесты про обновление не должны зависеть от номера
+# текущего релиза, иначе каждый выпуск ломает половину набора.
+CURRENT = up.current_version()
+_MAJOR, _MINOR = (list(up.parse_version(CURRENT)) + [0, 0])[:2]
+NEW_VERSION = f"{_MAJOR}.{_MINOR + 1}.0"
+
 
 # --- сервер с манифестом и архивами ---------------------------------------
 
@@ -84,13 +90,13 @@ def server():
         httpd.server_close()
 
 
-def _manifest(base: str, *, version: str = "0.2.0", notes: str = "починили списки") -> dict:
+def _manifest(base: str, *, version: str = NEW_VERSION, notes: str = "починили списки") -> dict:
     return {
         "schema": up.SCHEMA,
         "app": "dictum",
         "version": version,
         "published": "2026-12-13T10:00:00Z",
-        "url": "https://github.com/aasaidov38/dictum/releases/tag/v0.2.0",
+        "url": f"https://github.com/aasaidov38/dictum/releases/tag/v{version}",
         "notes": notes,
         "components": {
             "app": {"id": "app-1", "url": base + "app.zip", "sha256": "", "bytes": 0, "files": 2},
@@ -140,7 +146,7 @@ def test_fetch_manifest(server):
     store, base = server
     name = _serve_manifest(store, _manifest(base))
     manifest = up.fetch_manifest(base + name)
-    assert manifest.version == "0.2.0"
+    assert manifest.version == NEW_VERSION
     assert set(manifest.components) == {"app", "runtime"}
     assert manifest.components["app"].ident == "app-1"
     assert len(manifest.files) == 3
@@ -191,7 +197,7 @@ def test_check_finds_newer(server, tmp_path, monkeypatch):
     _serve_manifest(store, _manifest(base))
     monkeypatch.setattr(up, "updates_dir", lambda: tmp_path)
     info = up.check(url=base + "manifest.json")
-    assert info.available and info.remote == "0.2.0"
+    assert info.available and info.remote == NEW_VERSION
     assert info.notes == "починили списки"
 
 
@@ -362,7 +368,7 @@ def test_prepare_install_writes_script_and_files(server, fresh, monkeypatch):
     monkeypatch.setattr(up, "is_frozen", lambda: True)
     applied = up.prepare_install(plan, work / "tree", ["dictum.exe"], base=work)
     script = applied.script.read_text(encoding="utf-8-sig")
-    assert "0.2.0" in script
+    assert NEW_VERSION in script
     assert str(fresh) in script
     assert "dictum.exe" in script
     files = json.loads((work / "files.json").read_text(encoding="utf-8"))
@@ -372,7 +378,7 @@ def test_prepare_install_writes_script_and_files(server, fresh, monkeypatch):
 
 def test_prepare_install_refuses_in_source_run(fresh, monkeypatch):
     monkeypatch.setattr(up, "is_frozen", lambda: False)
-    plan = up.Plan(info=up.UpdateInfo(available=True, current="0.1.1", remote="0.2.0"))
+    plan = up.Plan(info=up.UpdateInfo(available=True, current=CURRENT, remote=NEW_VERSION))
     with pytest.raises(up.UpdateError, match="из исходников"):
         up.prepare_install(plan, fresh / "tree", ["dictum.exe"], base=fresh)
 
@@ -437,7 +443,7 @@ def test_cleanup_keeps_latest(fresh, monkeypatch):
 
 def test_ensure_space_message(monkeypatch, fresh):
     monkeypatch.setattr(up, "free_bytes", lambda path=None: 1024)
-    plan = up.Plan(info=up.UpdateInfo(available=True, current="0.1.1", remote="0.2.0"),
+    plan = up.Plan(info=up.UpdateInfo(available=True, current=CURRENT, remote=NEW_VERSION),
                    download_bytes=10 * 1024 * 1024)
     with pytest.raises(up.UpdateError, match="свободного места"):
         up.ensure_space(plan)
