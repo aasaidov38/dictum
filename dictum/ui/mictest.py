@@ -10,6 +10,7 @@ import queue
 import threading
 import tkinter as tk
 
+from ..mictest import MIC_TEST_SECONDS
 from . import theme as T
 
 PHASE_LISTEN = "Слушаю… говорите"
@@ -27,10 +28,16 @@ VERDICT_COLORS = {
 class MicTestDialog:
     """Модальное окно проверки. Один экземпляр на окно настроек."""
 
-    def __init__(self, parent, theme, runner, device_name: str, seconds: float = 4.0,
-                 on_close=None) -> None:
+    def __init__(self, parent, theme, runner, device_name: str, seconds: float = MIC_TEST_SECONDS,
+                 on_close=None, device=None) -> None:
         self.theme, self.runner, self.seconds = theme, runner, float(seconds)
         self.on_close = on_close
+        self.device = device          # что выбрано в списке; None — системный по умолчанию
+        self._parent = parent
+        self._size: tuple[int, int] | None = None
+        # Закрытие окна не убивает рабочий поток, а просит его остановиться:
+        # runner проверяет событие между шагами и отпускает микрофон.
+        self._cancel = threading.Event()
         self._queue: queue.Queue = queue.Queue()
         self._level = 0.0
         self._target = 0.0
@@ -89,6 +96,7 @@ class MicTestDialog:
     def _centre(self, parent) -> None:
         self.window.update_idletasks()
         w, h = self.window.winfo_reqwidth(), self.window.winfo_reqheight()
+        self._size = (w, h)
         try:
             x = parent.winfo_rootx() + max(0, (parent.winfo_width() - w) // 2)
             y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 2)
@@ -114,7 +122,8 @@ class MicTestDialog:
 
     def _work(self) -> None:
         try:
-            report = self.runner(self._on_level, self._on_phase)
+            report = self.runner(self._on_level, self._on_phase,
+                                 device=self.device, cancel=self._cancel)
         except Exception as e:  # noqa: BLE001 - показать причину важнее, чем тип
             from ..mictest import MicReport
 
@@ -162,10 +171,16 @@ class MicTestDialog:
         self._fit()
 
     def _fit(self) -> None:
-        """Окно подстраивается под длину подсказки и распознанный текст."""
+        """Окно подстраивается под длину подсказки и распознанный текст.
+
+        Центрируем только когда размер действительно изменился: иначе окно,
+        которое пользователь сдвинул, прыгало бы на место после каждой проверки.
+        """
         try:
-            self.window.geometry("")
-            self._centre(self.window.master or self.window)
+            self.window.update_idletasks()
+            size = (self.window.winfo_reqwidth(), self.window.winfo_reqheight())
+            if size != self._size:
+                self._centre(self._parent)
         except tk.TclError:
             pass
 
@@ -187,6 +202,7 @@ class MicTestDialog:
 
     def close(self) -> None:
         self._alive = False
+        self._cancel.set()
         if self._after is not None:
             try:
                 self.window.after_cancel(self._after)

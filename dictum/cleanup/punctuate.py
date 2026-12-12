@@ -112,6 +112,11 @@ _infer_lock = threading.Lock()  # инференс: модель одна, ди�
 _model: _Sbert | None = None
 _retry_at = 0.0
 _last_error = ""
+# «Выключена пользователем»: после unload() модель не грузится снова ни из
+# is_available(), ни из прогрева, который уже был в полёте, — пока кто-то явно
+# не вызовет enable(). Без флага любой запоздавший вызов _ensure() поднимал
+# 850 МБ весов обратно сразу после выгрузки.
+_disabled = False
 
 
 def _load(*, local_only: bool = True) -> _Sbert:
@@ -149,6 +154,8 @@ def _load(*, local_only: bool = True) -> _Sbert:
 def _ensure() -> _Sbert:
     global _model, _retry_at, _last_error
     with _lock:
+        if _disabled:
+            raise PunctuateError("модель пунктуации выключена")
         if _model is not None:
             return _model
         if time.monotonic() < _retry_at:
@@ -162,6 +169,9 @@ def _ensure() -> _Sbert:
             _retry_at = time.monotonic() + RETRY_AFTER_S
             _last_error = f"не удалось загрузить модель пунктуации: {type(e).__name__}: {e}"
             raise PunctuateError(_last_error) from e
+        if _disabled:  # unload() пришёл во время загрузки: веса не оставляем
+            _model = None
+            raise PunctuateError("модель пунктуации выключена")
         return _model
 
 
@@ -195,10 +205,17 @@ def prefetch() -> threading.Thread:
 
 
 def reset() -> None:
-    """Сбрасывает кэш модели и паузу после сбоя (нужно тестам)."""
-    global _model, _retry_at, _last_error
+    """Сбрасывает кэш модели, паузу после сбоя и флаг «выключена» (нужно тестам)."""
+    global _model, _retry_at, _last_error, _disabled
     with _lock:
         _model, _retry_at, _last_error = None, 0.0, ""
+        _disabled = False
+
+
+def enable() -> None:
+    """Снимает запрет, поставленный unload(): пунктуация снова может грузиться."""
+    global _disabled
+    _disabled = False
 
 
 def unload() -> bool:
@@ -206,11 +223,21 @@ def unload() -> bool:
 
     Пунктуация весит ~850 МБ, и держать её, когда пользователь её выключил,
     незачем: возвращаем память системе сразу, а не после следующего перезапуска.
+
+    Заодно ставит флаг «выключена»: prefetch()/is_available()/apply() больше
+    не грузят веса, пока не вызван enable(). Идущую загрузку не ждём
+    (она держит `_lock` на всё время чтения весов): `_ensure` увидит флаг и
+    сам выбросит результат; в этом случае возвращается False.
     """
-    global _model, _retry_at, _last_error
-    with _lock:
-        had = _model is not None
-        _model, _retry_at, _last_error = None, 0.0, ""
+    global _model, _retry_at, _last_error, _disabled
+    _disabled = True
+    had = False
+    if _lock.acquire(blocking=False):
+        try:
+            had = _model is not None
+            _model, _retry_at, _last_error = None, 0.0, ""
+        finally:
+            _lock.release()
     if had:
         import gc
 

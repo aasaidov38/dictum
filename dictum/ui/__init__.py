@@ -20,9 +20,12 @@ class UiActions:
     on_quit: Callable[[], None] = _noop
     on_save: Callable[[dict], None] = _noop
     on_capture: Callable[[bool], None] = _noop
-    # Проверка микрофона: (on_level, on_phase) -> MicReport. Живёт в демоне,
-    # потому что там уже открыт движок и освобождён микрофон.
-    run_mic_test: Callable[[Callable[[float], None], Callable[[str], None]], object] | None = None
+    # Проверка микрофона: (on_level, on_phase, device=..., cancel=...) -> MicReport.
+    # Живёт в демоне, потому что там уже открыт движок и освобождён микрофон.
+    # device — микрофон, выбранный в окне (None = системный по умолчанию; не
+    # передан — сохранённый); cancel — threading.Event: закрытие окна просит
+    # прервать запись.
+    run_mic_test: Callable[..., object] | None = None
 
 
 def _request_path():

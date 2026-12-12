@@ -448,7 +448,9 @@ class Settings:
         combo, devices = self.mic
         device = devices[combo.current()]
         name = self._mic_names.get(device, str(device))
-        self._mic_test = MicTestDialog(self.window, self.theme, runner, name,
+        # Пишем именно тот микрофон, что выбран в списке (даже несохранённый):
+        # имя в заголовке и устройство записи берутся из одного и того же элемента.
+        self._mic_test = MicTestDialog(self.window, self.theme, runner, name, device=device,
                                        on_close=self._mic_test_closed)
 
     def _mic_test_closed(self):

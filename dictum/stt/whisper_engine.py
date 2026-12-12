@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import gc
 import threading
 import time
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import config as cfg_mod
-from . import EngineError, Transcript
+from . import EngineClosed, EngineError, Transcript, merge_terms
 
 
 class WhisperEngine:
@@ -33,13 +34,16 @@ class WhisperEngine:
         self.device = device
         self.compute_type = compute_type
         self.language = language
-        self.terms = [t for t in (terms or []) if t][:40]
+        # Порядок и приоритет задаёт вызывающий (свои термины первыми);
+        # здесь только дедупликация и общий лимит подсказки.
+        self.terms = merge_terms(list(terms or []))
         self.beam_size = beam_size
         self.models_dir = Path(models_dir) if models_dir else cfg_mod.config_dir() / "models" / "whisper"
         self._model = None
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()
         self._retry_at = 0.0
+        self._closed = False
 
     @property
     def initial_prompt(self) -> str | None:
@@ -47,12 +51,15 @@ class WhisperEngine:
             return None
         return "Термины: " + ", ".join(self.terms) + "."
 
-    def _ensure(self) -> None:
+    def _ensure(self):  # noqa: ANN202
+        """Возвращает загруженную модель (локальная ссылка переживёт unload)."""
         # Блокировка обязательна: прогрев идёт в фоне, а первая диктовка может
         # прийти раньше. Без неё модель грузится дважды — это лишние секунды.
         with self._lock:
+            if self._closed:
+                raise EngineClosed("Whisper выгружен")
             if self._model is not None:
-                return
+                return self._model
             if time.monotonic() < self._retry_at:
                 raise EngineError("загрузка Whisper ранее не удалась, повтор временно отложен")
             try:
@@ -60,6 +67,25 @@ class WhisperEngine:
             except Exception as e:
                 self._retry_at = time.monotonic() + 30.0
                 raise EngineError(f"не удалось загрузить Whisper ({self.model_name}): {e}") from e
+            if self._closed:  # unload() пришёл во время загрузки: веса не оставляем
+                self._model = None
+                raise EngineClosed("Whisper выгружен")
+            return self._model
+
+    def unload(self) -> None:
+        """Отпускает модель и закрывает движок: повторная загрузка невозможна.
+
+        Не ждём окончания идущей загрузки: флаг увидит `_ensure` и выбросит
+        поднятые веса сам. Диктовка, уже державшая локальную ссылку на модель,
+        допишется, а память освободится после неё.
+        """
+        self._closed = True
+        if self._lock.acquire(blocking=False):
+            try:
+                self._model = None
+            finally:
+                self._lock.release()
+        gc.collect()
 
     def _load(self) -> None:
         try:
@@ -85,9 +111,9 @@ class WhisperEngine:
     def _transcribe(self, audio: np.ndarray, sample_rate: int) -> Transcript:
         if sample_rate != 16000:
             raise EngineError(f"whisper ждёт 16 кГц, получено {sample_rate}")
-        self._ensure()
+        model = self._ensure()
         t0 = time.perf_counter()
-        segments, info = self._model.transcribe(
+        segments, info = model.transcribe(
             audio,
             language=self.language or None,
             beam_size=self.beam_size,

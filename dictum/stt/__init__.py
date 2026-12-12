@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import gc
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -59,22 +60,64 @@ class EngineError(RuntimeError):
     pass
 
 
-def _terms_from_config(cfg: dict) -> list[str]:
+class EngineClosed(EngineError):
+    """Движок выгружен (unload): повторно грузить веса он не будет.
+
+    Отдельный тип нужен, чтобы AutoEngine не принимал выгрузку за поломку
+    и не пытался «откатиться» на следующий движок цепочки.
+    """
+
+
+# Сколько терминов реально уходит в initial_prompt Whisper: подсказка длиннее
+# съедает окно контекста (224 токена) и вытесняет саму речь.
+MAX_PROMPT_TERMS = 40
+
+
+def merge_terms(*groups: list[str], limit: int = MAX_PROMPT_TERMS) -> list[str]:
+    """Склеивает списки терминов: порядок групп сохраняется, дубли выброшены, итог ≤ limit.
+
+    Пользовательские термины идут первой группой и потому никогда не
+    вытесняются встроенными; встроенные добивают остаток до лимита.
+    Дубли ищутся без учёта регистра: «github» и «GitHub» — один термин
+    (остаётся первое написание).
+    """
+    seen: set[str] = set()
+    out: list[str] = []
+    for group in groups:
+        for term in group:
+            term = str(term).strip()
+            key = term.casefold()
+            if not term or key in seen:
+                continue
+            seen.add(key)
+            out.append(term)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def terms_from_config(cfg: dict) -> list[str]:
     """Термины для распознавателя: свои из настроек плюс встроенный глоссарий.
 
     Whisper получает их как initial_prompt и заметно лучше пишет латиницу;
     GigaAM подсказку не принимает, для него работает слой glossary в пайплайне.
+    Свои идут первыми, встроенные добивают до MAX_PROMPT_TERMS (иначе при
+    обрезке «по хвосту» терялся бы как раз пользовательский словарь).
     """
     cleanup = cfg.get("cleanup", {})
-    terms = [str(t) for t in (cleanup.get("terms") or []) if str(t).strip()]
+    own = [str(t) for t in (cleanup.get("terms") or [])]
+    builtin: list[str] = []
     if cleanup.get("glossary", True):
         try:
             from ..cleanup import glossary
 
-            terms.extend(glossary.known_terms())
+            builtin = list(glossary.known_terms())
         except Exception:  # noqa: BLE001 - без подсказки распознавание работает
             pass
-    return terms
+    return merge_terms(own, builtin)
+
+
+_terms_from_config = terms_from_config  # прежнее имя: на него могут ссылаться снаружи
 
 
 def _build_one(cfg: dict, name: str, terms: list[str] | None = None) -> Engine:
@@ -134,6 +177,7 @@ class AutoEngine:
         self._idx = 0
         self._engine: Engine | None = None
         self._confirmed = False
+        self._closed = False
         self._lock = threading.RLock()
 
     # --- состояние --------------------------------------------------------
@@ -166,14 +210,20 @@ class AutoEngine:
         LOG.warning("движок %s недоступен (%s), откат на %s", failed, why, self._chain[self._idx])
 
     def _current(self) -> Engine:
+        if self._closed:
+            raise EngineClosed("движок выгружен")
         if self._engine is None:
             name = self._chain[self._idx]
             try:
-                self._engine = self._factory(name)
+                engine = self._factory(name)
             except EngineError:
                 raise
             except Exception as e:  # noqa: BLE001 - сбой импорта тоже повод для отката
                 raise EngineError(f"движок {name} не создался: {e}") from e
+            if self._closed:  # unload() пришёл, пока фабрика работала
+                unload_engine(engine)
+                raise EngineClosed("движок выгружен")
+            self._engine = engine
         return self._engine
 
     # --- контракт движка --------------------------------------------------
@@ -184,6 +234,8 @@ class AutoEngine:
                 try:
                     self._current().warmup()
                     return
+                except EngineClosed:
+                    raise
                 except EngineError as e:
                     if self._confirmed:
                         raise
@@ -194,6 +246,8 @@ class AutoEngine:
             while True:
                 try:
                     tr = self._current().transcribe(audio, sample_rate)
+                except EngineClosed:
+                    raise
                 except EngineError as e:
                     if self._confirmed:
                         raise
@@ -201,6 +255,20 @@ class AutoEngine:
                     continue
                 self._confirmed = True
                 return tr
+
+    def unload(self) -> None:
+        """Выгружает выбранный движок и закрывает цепочку для повторной загрузки.
+
+        Блокировку цепочки не берём: прогрев держит её на всё время загрузки
+        весов, и выгрузка встала бы в очередь за ним. Вместо этого ставим
+        флаг: фабрика и загрузчик движка его увидят и сами выбросят то, что
+        успели поднять.
+        """
+        self._closed = True
+        engine, self._engine = self._engine, None
+        if engine is not None:
+            unload_engine(engine)
+        gc.collect()
 
     def recover(self) -> None:
         """Реакция на поломку посреди работы: следующий движок цепочки.
@@ -219,6 +287,16 @@ class AutoEngine:
                             failed, self._chain[self._idx])
             else:
                 LOG.warning("движок %s сломался посреди работы, пересоздаю", failed)
+
+
+def unload_engine(engine: object) -> None:
+    """Выгружает движок, если он это умеет (чужие заглушки без unload допустимы)."""
+    unload = getattr(engine, "unload", None)
+    if callable(unload):
+        try:
+            unload()
+        except Exception as e:  # noqa: BLE001 - выгрузка не должна ломать смену движка
+            LOG.warning("движок %s не выгрузился чисто: %s", getattr(engine, "name", "?"), e)
 
 
 def build(cfg: dict, *, terms: list[str] | None = None) -> Engine:

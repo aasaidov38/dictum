@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import gc
 import threading
 import time
 from pathlib import Path
@@ -23,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import config as cfg_mod
-from . import EngineError, Transcript
+from . import EngineClosed, EngineError, Transcript
 
 # Порядок предпочтений: сначала v2 (быстрее и точнее), потом v1.
 MODEL_CANDIDATES = ("v2_ctc", "v2_rnnt", "v1_ctc", "v1_rnnt")
@@ -85,13 +86,30 @@ class GigaAMEngine:
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()
         self._retry_at = 0.0
+        self._closed = False
 
     # --- загрузка ---------------------------------------------------------
+
+    def unload(self) -> None:
+        """Отпускает модель и закрывает движок: повторная загрузка невозможна.
+
+        Идущую загрузку не ждём (она держит `_lock` минутами при скачивании):
+        флаг увидит `_ensure` и выбросит поднятые веса сам.
+        """
+        self._closed = True
+        if self._lock.acquire(blocking=False):
+            try:
+                self._model = None
+            finally:
+                self._lock.release()
+        gc.collect()
 
     def _ensure(self) -> None:
         # Блокировка нужна по той же причине, что и у Whisper: прогрев идёт в
         # фоне, и первая диктовка не должна запускать вторую загрузку.
         with self._lock:
+            if self._closed:
+                raise EngineClosed("GigaAM выгружен")
             if self._model is not None:
                 return
             if time.monotonic() < self._retry_at:
@@ -104,6 +122,9 @@ class GigaAMEngine:
             except Exception as e:  # noqa: BLE001
                 self._retry_at = time.monotonic() + 30.0
                 raise EngineError(f"не удалось загрузить GigaAM ({self.model_name}): {e}") from e
+            if self._closed:  # unload() пришёл во время загрузки: веса не оставляем
+                self._model = None
+                raise EngineClosed("GigaAM выгружен")
 
     def _load(self) -> None:
         try:
@@ -206,6 +227,8 @@ class GigaAMEngine:
         if len(chunk) < need:
             chunk = np.concatenate([chunk, np.zeros(need - len(chunk), dtype=np.float32)])
         model = self._model
+        if model is None:  # выгрузили между _ensure и проходом
+            raise EngineClosed("GigaAM выгружен")
         wav = torch.from_numpy(np.ascontiguousarray(chunk)).to(model._device).to(model._dtype).unsqueeze(0)  # noqa: SLF001
         length = torch.full([1], wav.shape[-1], device=wav.device)
         with torch.inference_mode():

@@ -17,6 +17,7 @@ import queue
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -24,10 +25,19 @@ from pathlib import Path
 from . import audio, insert, mictest, pipeline
 from . import config as cfg_mod
 from .hotkey import HotkeyListener, HotkeyPoller, HotkeySpec
+from .mictest import MIC_TEST_SECONDS, SAVED_DEVICE
 from .stt import AutoEngine, EngineError
 from .stt import build as build_engine
+from .stt import unload_engine, terms_from_config
 
 LOG = logging.getLogger("dictum")
+
+# Сколько вторая проверка микрофона ждёт первую, прежде чем отказать: закрытая
+# пользователем проверка отменяется и отпускает микрофон за доли секунды, а
+# настоящая работающая (до MIC_TEST_SECONDS) — повод ответить «занято».
+MIC_TEST_WAIT_S = 1.5
+# Сколько ждём конец прогрева выгружаемого движка при смене модели.
+ENGINE_JOIN_TIMEOUT_S = 5.0
 
 APP_STYLES = {
     "terminal": ("cmd", "powershell", "windows terminal", "терминал", "mintty", "conhost", "pty"),
@@ -101,6 +111,12 @@ class DictationDaemon:
         self.cfg = cfg if cfg is not None else cfg_mod.load()
         self.dry = dry
         self.engine = build_engine(self.cfg)
+        # Поколение движка растёт при каждой смене модели. Фоновый прогрев
+        # запоминает своё и тихо уходит, если оно устарело; восстановление после
+        # сбоя не перезаписывает чужой, более новый движок.
+        self._engine_gen = 0
+        self._engine_lock = threading.RLock()
+        self._warmup_thread: threading.Thread | None = None
         self.recorder = audio.Recorder(
             device=cfg_mod.input_device(self.cfg),
             sample_rate=None,
@@ -114,34 +130,101 @@ class DictationDaemon:
         self._hotkey: HotkeyListener | HotkeyPoller | None = None
         self._hotkey_lock = threading.Lock()
         self.ui = None  # UiBridge или None; сюда демон шлёт события через post()
-        self._ui_capture = False
+        # Защита от горячей клавиши — счётчик, а не флаг: ею пользуются сразу
+        # двое (назначение клавиши в окне и проверка микрофона), и завершение
+        # одного не должно снимать защиту другого.
+        self._capture_lock = threading.Lock()
+        self._capture_count = 0
+        self._hotkey_capture_held = False  # держит ли защиту именно on_capture
+        # Запись и защита меняются под одним замком: иначе клавиша успевает
+        # начать запись между «проверкой флага» и «отменой текущей записи».
+        self._rec_lock = threading.RLock()
+        self._mic_test_lock = threading.Lock()  # одна проверка микрофона за раз
         self._level_stop: threading.Event | None = None
         self.min_ms = int(self.cfg.get("ui", {}).get("min_utterance_ms", 300))
+
+    # --- защита от горячей клавиши ---------------------------------------
+
+    @property
+    def _ui_capture(self) -> bool:
+        """Идёт ли окно, которому горячая клавиша мешать не должна."""
+        return self._capture_count > 0
+
+    def _capture_enter(self) -> None:
+        with self._capture_lock:
+            self._capture_count += 1
+
+    def _capture_exit(self) -> None:
+        with self._capture_lock:
+            self._capture_count = max(0, self._capture_count - 1)
+
+    @contextmanager
+    def _capture_guard(self):  # noqa: ANN202
+        """Защита от горячей клавиши на время проверки микрофона.
+
+        Защита ставится ДО отмены идущей записи и под тем же замком, что и
+        on_start: иначе клавиша успевает начать запись между отменой и
+        установкой флага, и recorder.close() закрыл бы её из-под ног.
+        """
+        with self._rec_lock:
+            self._capture_enter()
+            try:
+                if self._recording:
+                    self.on_cancel()
+            except BaseException:
+                self._capture_exit()
+                raise
+        try:
+            yield
+        finally:
+            self._capture_exit()
 
     # --- жизненный цикл ---------------------------------------------------
 
     def warmup(self) -> None:
-        threading.Thread(target=self._warmup, daemon=True).start()
+        with self._engine_lock:
+            gen, engine = self._engine_gen, self.engine
+            thread = threading.Thread(target=self._warmup, args=(gen, engine), daemon=True)
+            self._warmup_thread = thread
+        thread.start()
 
-    def _warmup(self) -> None:
+    def _warmup(self, gen: int | None = None, engine=None) -> None:  # noqa: ANN001
+        if gen is None:
+            gen = self._engine_gen
+        if engine is None:
+            engine = self.engine
+        if gen != self._engine_gen:  # движок уже сменили, пока поток стартовал
+            return
         t0 = time.perf_counter()
         try:
-            self.engine.warmup()  # noqa: SLF001 - у движков это часть контракта
-            LOG.info("движок готов: %s за %.1f с", getattr(self.engine, "describe", lambda: self.engine.name)(),
+            engine.warmup()  # noqa: SLF001 - у движков это часть контракта
+            if gen != self._engine_gen:
+                return
+            LOG.info("движок готов: %s за %.1f с", getattr(engine, "describe", lambda: engine.name)(),
                      time.perf_counter() - t0)
         except Exception as e:  # noqa: BLE001
+            if gen != self._engine_gen:
+                return  # выгруженный движок не поднялся — это ожидаемо, не ошибка
             LOG.error("движок не поднялся: %s", e)
         # Модель пунктуации весит сотни мегабайт: грузим её заранее, иначе
         # первая диктовка после старта ждёт десять секунд.
-        self._warmup_punctuation()
+        if gen != self._engine_gen:
+            return
+        self._warmup_punctuation(gen)
 
-    def _warmup_punctuation(self) -> None:
-        """Грузит модель пунктуации, если она включена. Ошибки не фатальны."""
+    def _warmup_punctuation(self, gen: int | None = None) -> None:
+        """Грузит модель пунктуации, если она включена. Ошибки не фатальны.
+
+        gen — поколение движка для фонового прогрева: если оно устарело,
+        тяжёлую загрузку не начинаем (новый прогрев сделает это сам).
+        """
         try:
             from .cleanup import punctuate
 
             mode = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
             if mode == "off":
+                return
+            if gen is not None and gen != self._engine_gen:
                 return
             t1 = time.perf_counter()
             thread = punctuate.prefetch()
@@ -235,22 +318,20 @@ class DictationDaemon:
                 before_engine = str(self.cfg.get("stt", {}).get("engine", "auto")).lower()
                 before_device = cfg_mod.input_device(self.cfg)
                 before_punct = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
+                before_terms = terms_from_config(self.cfg)
                 cfg_mod.save(cfg)
                 self.cfg = cfg
                 self.min_ms = int(cfg.get("ui", {}).get("min_utterance_ms", 300))
                 self.reload_hotkey()
                 # Настройки применились — теперь приводим память в соответствие:
                 # выбранный движок один, выключенная пунктуация не держит веса.
-                self._apply_engine_change(before_engine)
+                self._apply_engine_change(before_engine, before_terms)
                 self._apply_device_change(before_device)
                 self._apply_punctuation_change(before_punct)
                 self._emit({"type": "config", "cfg": cfg})
 
-            def on_capture(value: bool) -> None:
-                self._ui_capture = bool(value)
-
             actions = UiActions(
-                on_quit=quit_event.set, on_save=on_save, on_capture=on_capture,
+                on_quit=quit_event.set, on_save=on_save, on_capture=self.on_capture,
                 run_mic_test=self._run_mic_test,
             )
             return UiBridge(self.cfg, actions)
@@ -260,57 +341,108 @@ class DictationDaemon:
 
     # --- проверка микрофона и применение настроек --------------------------
 
-    def _run_mic_test(self, on_level, on_phase):  # noqa: ANN001, ANN202
+    def on_capture(self, value: bool) -> None:
+        """UI сообщает: начато/закончено назначение горячей клавиши.
+
+        Контракт прежний (True/False от окна), но защиту это окно держит не
+        «флагом», а своим вкладом в счётчик: повторное True не накапливается,
+        а False без предшествующего True (окно шлёт его при каждом закрытии)
+        не снимает защиту проверки микрофона.
+        """
+        with self._capture_lock:
+            want = bool(value)
+            if want == self._hotkey_capture_held:
+                return
+            self._hotkey_capture_held = want
+            self._capture_count = max(0, self._capture_count + (1 if want else -1))
+
+    def _run_mic_test(self, on_level, on_phase, device=SAVED_DEVICE, cancel=None):  # noqa: ANN001, ANN202
         """Записывает несколько секунд и пробует распознать.
 
         Вызывается из окна проверки (отдельный поток). Микрофон на время
         проверки забирается у обычной записи: поток открывает наш Recorder,
         а не тот, что ждёт горячую клавишу.
-        """
-        seconds = 4.0
-        if self._recording:
-            self.on_cancel()
-        self._ui_capture = True  # горячая клавиша не должна начать запись поверх
-        try:
-            device = cfg_mod.input_device(self.cfg)
-            self.recorder.close()
-            recorder = audio.Recorder(device=device)
-            on_phase("Записываю 4 секунды…")
-            try:
-                recorder.start()
-                started = time.monotonic()
-                while time.monotonic() - started < seconds:
-                    on_level(recorder.level)
-                    time.sleep(0.05)
-                clip = recorder.stop(tail_ms=100)
-            finally:
-                recorder.close()
-            report = mictest.analyze(clip.samples, clip.sample_rate, xruns=clip.xruns)
-            if report.verdict == "silent":
-                return report
-            samples = audio.for_asr(clip)
-            if len(samples) < 160:
-                return report
-            on_phase("Распознаю…")
-            try:
-                return mictest.attach_text(report, self._transcribe(samples).text)
-            except Exception as e:  # noqa: BLE001 - уровень важнее текста
-                LOG.warning("проверка микрофона: распознавание не удалось: %s", e)
-                return report
-        finally:
-            self._ui_capture = False
 
-    def _apply_engine_change(self, before: str) -> None:
-        """Смена модели: старая выгружается до прогрева новой.
+        device — микрофон, выбранный в окне (может быть ещё не сохранён);
+        None означает «системный по умолчанию», а если параметр не передан —
+        берётся сохранённый из настроек. cancel — событие закрытия окна:
+        проверяется между шагами, запись прерывается и микрофон отпускается.
+        Одновременно идёт одна проверка; вторая получает отчёт «занято».
+        """
+        def stopped(text: str):  # noqa: ANN202
+            return mictest.MicReport(seconds=0.0, sample_rate=0, level_db=-120.0,
+                                     peak_db=-120.0, error=text)
+
+        if not self._mic_test_lock.acquire(timeout=MIC_TEST_WAIT_S):
+            return stopped("Идёт другая проверка микрофона — дождитесь её окончания.")
+        try:
+            if cancel is not None and cancel.is_set():
+                return stopped("Проверка отменена.")
+            seconds = MIC_TEST_SECONDS
+            with self._capture_guard():
+                if device is SAVED_DEVICE:
+                    device = cfg_mod.input_device(self.cfg)
+                self.recorder.close()
+                recorder = audio.Recorder(device=device)
+                on_phase(f"Записываю {seconds:.0f} секунды…")
+                try:
+                    recorder.start()
+                    started = time.monotonic()
+                    while time.monotonic() - started < seconds:
+                        if cancel is not None and cancel.is_set():
+                            return stopped("Проверка отменена.")
+                        on_level(recorder.level)
+                        time.sleep(0.05)
+                    clip = recorder.stop(tail_ms=100)
+                finally:
+                    recorder.close()
+                report = mictest.analyze(clip.samples, clip.sample_rate, xruns=clip.xruns)
+                if report.verdict == "silent":
+                    return report
+                samples = audio.for_asr(clip)
+                if len(samples) < 160:
+                    return report
+                if cancel is not None and cancel.is_set():
+                    return stopped("Проверка отменена.")
+                on_phase("Распознаю…")
+                try:
+                    return mictest.attach_text(report, self._transcribe(samples).text)
+                except Exception as e:  # noqa: BLE001 - уровень важнее текста
+                    LOG.warning("проверка микрофона: распознавание не удалось: %s", e)
+                    return report
+        finally:
+            self._mic_test_lock.release()
+
+    def _apply_engine_change(self, before: str, before_terms: list[str] | None = None) -> None:
+        """Смена модели (или подсказки-терминов): старая выгружается до прогрева новой.
 
         Иначе на пике в памяти оказываются обе модели (по 400–900 МБ), и
         переход на «лёгкий» Whisper только увеличивает потребление.
+        Терминов это тоже касается: Whisper получает их при создании, и живой
+        движок со старым списком сам их не обновит.
         """
         after = str(self.cfg.get("stt", {}).get("engine", "auto")).lower()
-        if after == before:
+        terms_changed = (before_terms is not None and after != "gigaam"  # GigaAM подсказку не принимает
+                         and before_terms != terms_from_config(self.cfg))
+        if after == before and not terms_changed:
             return
-        LOG.info("движок: %s -> %s, пересоздаю", before, after)
-        self.engine = build_engine(self.cfg)
+        if after == before:
+            LOG.info("термины распознавателя изменились, пересоздаю движок %s", after)
+        else:
+            LOG.info("движок: %s -> %s, пересоздаю", before, after)
+        # Новый движок создаётся лениво (веса не грузит), поэтому подменяем его
+        # сразу: диктовка в этот момент не остаётся без движка. Старый
+        # выгружается и дожидается конца своего прогрева ДО прогрева нового.
+        new = build_engine(self.cfg)
+        with self._engine_lock:
+            old, self.engine = self.engine, new
+            self._engine_gen += 1
+            old_warmup = self._warmup_thread
+        unload_engine(old)
+        if old_warmup is not None and old_warmup is not threading.current_thread():
+            old_warmup.join(ENGINE_JOIN_TIMEOUT_S)
+            if old_warmup.is_alive():
+                LOG.warning("прогрев прежнего движка ещё идёт; он остановится сам, как только дочитает веса")
         gc.collect()
         self.warmup()
 
@@ -332,12 +464,13 @@ class DictationDaemon:
         after = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
         if after == before:
             return
-        if after.lower() == "off":
-            from .cleanup import punctuate
+        from .cleanup import punctuate
 
+        if after.lower() == "off":
             if punctuate.unload():
                 LOG.info("пунктуация выключена — модель выгружена из памяти")
         else:
+            punctuate.enable()  # после выключения загрузка запрещена до явного включения
             self._warmup_punctuation()
 
     def run_forever(self, ui: bool = True) -> int:
@@ -383,7 +516,18 @@ class DictationDaemon:
             self._emit({"type": "level", "value": float(self.recorder.level)})
 
     def on_start(self) -> None:
+        # Под замком записи: проверка защиты и открытие микрофона неделимы
+        # относительно проверки микрофона, которая ставит защиту и отменяет запись.
+        with self._rec_lock:
+            self._start_locked()
+
+    def _start_locked(self) -> None:
         if self._recording:
+            return
+        # Идёт назначение клавиши или проверка микрофона: это не диктовка.
+        # Проверяем здесь, а не только в poller-е — хук (hotkey_backend="hook")
+        # про флаг не знает.
+        if self._ui_capture:
             return
         # Вставка посылает Ctrl/Shift — это не нажатие пользователя.
         if insert.is_inserting():
@@ -498,20 +642,40 @@ class DictationDaemon:
         """Распознаёт; при EngineError пересоздаёт движок и пробует ещё раз.
 
         Повтор ровно один: вторая ошибка уходит наверх, запись не зацикливается.
+        Движок читается один раз: смена модели между двумя обращениями иначе
+        дала бы гонку (одним движком распознаём, а чинили бы другой).
         """
+        with self._engine_lock:
+            engine, gen = self.engine, self._engine_gen
         try:
-            return self.engine.transcribe(samples, audio.TARGET_SR)
+            return engine.transcribe(samples, audio.TARGET_SR)
         except EngineError as e:
             LOG.warning("движок %s сломался посреди работы (%s), пересоздаю и повторяю один раз",
-                        getattr(self.engine, "name", "?"), e)
-        self._recover_engine()
-        return self.engine.transcribe(samples, audio.TARGET_SR)
+                        getattr(engine, "name", "?"), e)
+        engine = self._recover_engine(engine, gen)
+        return engine.transcribe(samples, audio.TARGET_SR)
 
-    def _recover_engine(self) -> None:
-        if isinstance(self.engine, AutoEngine):
-            self.engine.recover()  # следующий по цепочке
-        else:
+    def _recover_engine(self, engine=None, gen: int | None = None):  # noqa: ANN001, ANN202
+        """Чинит сломавшийся движок и возвращает тот, которым надо повторить.
+
+        Если пока шло распознавание движок успели сменить (поколение выросло),
+        ничего не трогаем и отдаём актуальный: чинить уже нечего, а запись
+        старого результата поверх нового откатила бы выбор пользователя.
+        """
+        with self._engine_lock:
+            if engine is None:
+                engine, gen = self.engine, self._engine_gen
+            if gen is not None and gen != self._engine_gen:
+                return self.engine
+            if isinstance(engine, AutoEngine):
+                engine.recover()  # следующий по цепочке
+                return engine
+            old = engine
             self.engine = build_engine(self.cfg)  # явный выбор: тот же движок, но чистый
+            self._engine_gen += 1
+            new = self.engine
+        unload_engine(old)
+        return new
 
     def _deliver(self, text: str, hwnd: int | None, tr, res, audio_ms: int, total: float) -> None:  # noqa: ANN001
         ui = self.cfg.get("ui", {})
