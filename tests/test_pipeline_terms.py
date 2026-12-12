@@ -46,6 +46,25 @@ def test_user_dictionary_wins_over_glossary():
     assert "GitHub" not in out
 
 
+def test_own_spelling_survives_canonical_name():
+    # Глоссарий уже написал «GitHub»; своё написание всё равно должно победить.
+    out = run("мы переехали на гитхаб вчера", glossary=True, structure=False,
+              fixes={"гитхаб": "Гитхаб Энтерпрайз"})
+    assert "Гитхаб Энтерпрайз" in out
+    assert "GitHub" not in out
+
+
+def test_fix_that_contains_canonical_name_is_applied_once():
+    # «гитхаб» -> «GitHub Actions»: каноническое название внутри замены
+    # не должно попадать под замену второй раз.
+    out = run("открой гитхаб", glossary=True, structure=False,
+              fixes={"гитхаб": "GitHub Actions"})
+    assert out == "Открой GitHub Actions."
+    out = run("открой гитхаб", glossary=False, structure=False,
+              fixes={"гитхаб": "GitHub Actions"})
+    assert out == "Открой GitHub Actions."
+
+
 def test_pipeline_survives_broken_glossary(monkeypatch):
     from dictum.cleanup import glossary
 

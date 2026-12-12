@@ -72,10 +72,12 @@ _CONNECT = r"(?:(?<![\w])(?:и|а|или)[ \t]+)?"
 # разделителя, а не пункта.
 _SEPARATOR = re.compile(r"[ \t]*(?:[,;:—–-]+[ \t]*)?")
 
-# «1)», «2)» — числа до двух знаков. Точка тоже принимается, но только когда
-# за ней пробел или конец текста, иначе пострадает «2.4.1».
+# «1)», «2)» — числа до двух знаков, начиная с единицы: «0.» — это число в
+# тексте, а не нулевой пункт. Точка тоже принимается, но только когда за ней
+# пробел или конец текста, иначе пострадает «2.4.1». Перед числом не должно
+# быть минуса: «оставить -5.» — это число в пункте, а не маркер.
 _NUM_MARKER = re.compile(
-    _CONNECT + r"(?<![\w.,])(?P<ord>\d{1,2})(?:\)|\.(?=[ \t]|$))[ \t]*"
+    _CONNECT + r"(?<![\w.,-])(?P<ord>[1-9]\d?)(?:\)|\.(?=[ \t]|$))[ \t]*"
 )
 _ADV_MARKER = re.compile(
     _CONNECT + r"(?<![\w-])(?:во|в)(?:[ \t]*-[ \t]*|[ \t]+)(?P<ord>"
@@ -94,12 +96,28 @@ _BULLET_LINE = re.compile(r"(?m)^[ \t]*[-—–•*][ \t]+\S")
 _WS = re.compile(r"\s+")
 # Хвост пункта: остатки разделителя и знаков.
 _TRAIL_PUNCT = re.compile(r"[ \t,.;:!?…—–-]+$")
+# Вопрос и восклицание — часть пункта, а не разделитель: их сохраняем.
+_TAIL_MARK = re.compile(r"[ \t]*([?!]+)[ \t]*$")
 # Связка «и», повисшая в конце пункта, если её не съел маркер следующего.
-_TRAIL_CONNECT = re.compile(r"(?<=\s)(?:и|а|или)$", re.IGNORECASE)
+# Заглавная «А» сюда не входит: «вариант А» — это буква, а не связка.
+_TRAIL_CONNECT = re.compile(r"(?<=\s)(?:[иИ]|или|Или|а)$")
 # Остатки разделителя в начале пункта: «Первое. Проверить логи» — точка после
 # порядкового слова разделителем не считается, но в пункт попадать не должна.
 # Скобки тоже здесь: «первое) открыть файл» — маркер словесный, а «)» осталась.
 _LEAD_PUNCT = re.compile(r"^[.,;:!?…—–)\]}]+[ \t]*")
+# Точка перед словом — это имя файла (.env, .gitignore), а не разделитель.
+_LEAD_FILE = re.compile(r"^\.[\w]")
+# Начало нового предложения внутри последнего пункта: после него текст уже
+# относится не к перечислению, а к тому, что сказано после него.
+_TAIL_BOUNDARY = re.compile(r"(?<=[.!?…])[ \t]+(?=[«\"'(\[]*[А-ЯЁA-Z])")
+# Сокращения, после которых точка не заканчивает предложение: «ул. Ленина»,
+# «т. е. Иванов», «г. Москва». Иначе хвост отрезался бы посреди фразы.
+_ABBREV = frozenset({
+    "ул", "г", "гг", "т", "д", "е", "п", "им", "гр", "рис", "см", "стр", "др",
+    "проф", "акад", "пл", "пр", "пр-т", "обл", "респ", "пер", "ст", "мл", "пос",
+    "наб", "с", "х", "кв", "корп", "оф", "тел",
+})
+_WORD_END = re.compile(r"(\w+)$")
 
 # Служебные слова, из которых не может состоять вводная фраза.
 _INTRO_TRIM = " \t\r\n,.;:!?…—–-«»\"'()[]"
@@ -131,31 +149,81 @@ def _find_markers(text: str) -> list[_Marker]:
                              match.start(), match.end()))
     found.sort(key=lambda marker: (marker.start, marker.end))
 
-    result: list[_Marker] = []
+    candidates: list[_Marker] = []
     for marker in found:
         # Разделитель после порядкового слова — часть маркера, а не пункта.
         end = _SEPARATOR.match(text, marker.end).end()
         candidate = _Marker(marker.order, marker.start, end)
-        if result and candidate.start < result[-1].end:
+        if candidates and candidate.start < candidates[-1].end:
             continue  # перекрытие шаблонов — оставляем более ранний маркер
-        result.append(candidate)
-    return result
+        candidates.append(candidate)
+    return _increasing(candidates)
+
+
+def _increasing(candidates: list[_Marker]) -> list[_Marker]:
+    """Наибольшая возрастающая подпоследовательность маркеров.
+
+    Мусорный номер выпадает из счёта, не ломая список: «…проверить. 5. Второе —
+    обновить…» — «5» это число в тексте, а не пункт. Настоящие пропуски
+    («первое, третье, пятое») остаются: последовательность не обязана быть
+    непрерывной, достаточно возрастать.
+    """
+    if not candidates:
+        return []
+    best = [1] * len(candidates)
+    previous = [-1] * len(candidates)
+    for current in range(len(candidates)):
+        for earlier in range(current):
+            if (candidates[earlier].order < candidates[current].order
+                    and best[earlier] + 1 > best[current]):
+                best[current] = best[earlier] + 1
+                previous[current] = earlier
+    # При равной длине побеждает цепочка с меньшими номерами: «1, 2, 3, 4»
+    # должна выиграть у «1, 2, 3, 5», иначе мусорный номер вытеснит настоящий.
+    tail = max(range(len(candidates)),
+               key=lambda index: (best[index], -candidates[index].order, -index))
+    indices: list[int] = []
+    while tail != -1:
+        indices.append(tail)
+        tail = previous[tail]
+    indices.reverse()
+
+    accepted = set(indices)
+    last_order: int | None = None
+    for index, marker in enumerate(candidates):
+        if index in accepted:
+            last_order = marker.order
+        elif last_order is None or marker.order <= last_order:
+            # Перечисление начали заново («первое…, второе…, первое снова…»):
+            # такой текст не трогаем, иначе второй список приклеится к пункту.
+            return []
+    return [candidates[index] for index in indices]
 
 
 # --- чистка пунктов -------------------------------------------------------
 
 
-def _clean_item(raw: str) -> str:
-    """Убирает разделители по краям и повисшую связку, сохраняя текст пункта."""
+def _clean_item(raw: str) -> tuple[str, str]:
+    """Убирает разделители по краям и повисшую связку, сохраняя текст пункта.
+
+    Возвращает (текст пункта, «?» или «!» в конце): вопросительный и
+    восклицательный знаки — смысл, их не заменяем на точку с запятой.
+    """
     text = _WS.sub(" ", raw).strip()
-    text = _LEAD_PUNCT.sub("", text)
+    if not _LEAD_FILE.match(text):
+        text = _LEAD_PUNCT.sub("", text)
+    mark = ""
+    found = _TAIL_MARK.search(text)
+    if found:
+        mark = found.group(1)
+        text = text[:found.start()]
     while True:
         shorter = _TRAIL_PUNCT.sub("", text)
         shorter = _TRAIL_CONNECT.sub("", shorter).rstrip()
         if shorter == text:
             break
         text = shorter
-    return text.strip()
+    return text.strip(), mark
 
 
 def _first_word(text: str) -> tuple[int, str] | None:
@@ -217,8 +285,35 @@ def _clean_intro(raw: str) -> str:
     return _capitalize_lead(text) + ":"
 
 
-def _split(text: str) -> tuple[str, list[str]] | None:
-    """Делит текст на вводную фразу и пункты. None — перечисления нет."""
+def _sentence_end(raw: str) -> re.Match[str] | None:
+    """Граница нового предложения, кроме сокращений: «ул. Ленина» — не граница."""
+    for match in _TAIL_BOUNDARY.finditer(raw):
+        before = raw[:match.start()].rstrip()
+        if before.endswith("."):
+            word = _WORD_END.search(before[:-1])
+            if word is None or len(word.group(1)) < 2 or word.group(1).lower() in _ABBREV:
+                continue
+        return match
+    return None
+
+
+def _split_tail(raw: str) -> tuple[str, str]:
+    """Отделяет от последнего пункта то, что сказано уже после перечисления.
+
+    «Третье — перезапустить. После этого идём домой» — последнее предложение
+    относится не к третьему пункту, а к тому, что говорится после списка.
+    """
+    match = _sentence_end(raw)
+    if match is None:
+        return raw, ""
+    head, tail = raw[:match.start()], raw[match.end():].strip()
+    if not _clean_item(head)[0] or not tail:
+        return raw, ""
+    return head, tail
+
+
+def _split(text: str) -> tuple[str, list[tuple[str, str]], str] | None:
+    """Делит текст на вводную фразу, пункты и хвост. None — перечисления нет."""
     markers = _find_markers(text)
     if not markers:
         return None
@@ -229,13 +324,17 @@ def _split(text: str) -> tuple[str, list[str]] | None:
         return None
 
     intro = text[:markers[0].start]
-    items: list[str] = []
+    items: list[tuple[str, str]] = []
+    tail = ""
     for index, marker in enumerate(markers):
         stop = markers[index + 1].start if index + 1 < len(markers) else len(text)
-        item = _clean_item(text[marker.end:stop])
+        raw = text[marker.end:stop]
+        if index == len(markers) - 1:
+            raw, tail = _split_tail(raw)
+        item, mark = _clean_item(raw)
         if item:  # «первое — , второе — …»: пустой пункт пропускаем
-            items.append(item)
-    return intro, items
+            items.append((item, mark))
+    return intro, items, tail
 
 
 def _is_ready_list(text: str) -> bool:
@@ -275,17 +374,22 @@ def structure(text: str, *, min_items: int = 3, max_items: int = 10) -> tuple[st
         split = _split(text)
         if split is None:
             return original, False
-        intro_raw, items = split
+        intro_raw, items, tail = split
         if len(items) < low or len(items) > high:
             return original, False
 
         intro = _clean_intro(intro_raw)
         lines: list[str] = [intro] if intro else []
-        for index, item in enumerate(items):
+        for index, (item, mark) in enumerate(items):
             body = _lowercase_lead(item)
-            end = "." if index == len(items) - 1 else ";"
+            last = index == len(items) - 1
+            # Вопрос и восклицание — часть смысла, остальное по правилам списка.
+            end = mark or ("." if last else ";")
             lines.append(f"- {body}{end}")
-        return "\n".join(lines), True
+        result = "\n".join(lines)
+        if tail:
+            result += "\n\n" + _capitalize_lead(_WS.sub(" ", tail).strip())
+        return result, True
     except Exception:  # noqa: BLE001 — договор: диктовка важнее списка
         return original, False
 

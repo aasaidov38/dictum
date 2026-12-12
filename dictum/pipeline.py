@@ -93,19 +93,20 @@ def process(
 
 
 def _finish(text: str, cfg: dict) -> str:
-    """Последние слои: словарь пользователя -> английские термины -> структура.
+    """Последние слои: английские термины -> словарь пользователя -> структура.
 
-    Словарь пользователя идёт первым: его замены важнее встроенного глоссария,
-    и после замены кириллического варианта глоссарию уже нечего переписывать.
-    Структура — последней, чтобы регистр пункта не поехал после замены термина.
+    Словарь пользователя идёт последним из замен: его решение — окончательное.
+    Глоссарий может написать термин канонически («гитхаб» -> «GitHub»), и тогда
+    своё написание не задать; поэтому сначала глоссарий, потом замены человека.
+    Структура — совсем последней, чтобы регистр пункта не поехал после замены.
     """
     cleanup = cfg.get("cleanup", {})
-    text = _fix_terms(text, cfg)
     if cleanup.get("glossary", True):
         try:
             text = glossary.apply(text)
         except Exception:  # noqa: BLE001 - словарь не должен ломать вставку
             pass
+    text = _fix_terms(text, cfg)
     if cleanup.get("structure", True):
         try:
             from .cleanup import structure as structure_mod
@@ -121,16 +122,37 @@ def _fix_terms(text: str, cfg: dict) -> str:
 
     Распознаватель не знает терминов проекта, а словарь знает. Замены делаются
     по целым словам, чтобы не портить «конфигурацию».
+
+    Словарь применяется после глоссария, поэтому кириллический ключ мог уже
+    превратиться в латинское название («гитхаб» -> «GitHub»). Заменяем оба
+    написания: и исходное, и каноническое — иначе своё написание не задать.
     """
     fixes = cfg.get("cleanup", {}).get("fixes") or {}
     if not fixes:
         return text
+    # Каноническое написание подставляем, только когда глоссарий включён: иначе
+    # пользователь его выключил, и латиница в тексте — не наше дело.
+    translate = bool(cfg.get("cleanup", {}).get("glossary", True))
     for wrong, right in fixes.items():
         wrong = str(wrong or "").strip()
         if not wrong:
             continue
-        pattern = rf"(?<![\w-]){re.escape(wrong)}(?![\w-])"
-        text = re.sub(pattern, str(right), text, flags=re.IGNORECASE)
+        forms = [wrong]
+        if translate:
+            try:
+                canon = glossary.lookup(wrong.lower().replace("ё", "е"))
+            except Exception:  # noqa: BLE001 - словарь не должен ломать вставку
+                canon = None
+            if canon and canon.lower() != wrong.lower():
+                forms.append(canon)
+        # Одна альтернация, а не два прохода: иначе замена, содержащая
+        # каноническое название («гитхаб» -> «GitHub Actions»), попадала бы
+        # под вторую замену и превращалась в «GitHub Actions Actions».
+        alternation = "|".join(re.escape(form) for form in forms)
+        pattern = rf"(?<![\w-])(?:{alternation})(?![\w-])"
+        # Замена подставляется буквально: обратные слэши в ней не должны
+        # читаться как ссылки на группы.
+        text = re.sub(pattern, lambda _match: str(right), text, flags=re.IGNORECASE)
     return text
 
 

@@ -24,7 +24,6 @@ REQUIRED = (
     ("открой гитхаб", "открой GitHub"),
     ("мы используем докер", "мы используем Docker"),
     ("пришли жсон", "пришли JSON"),
-    ("это джейсон", "это JSON"),
     ("напиши на питоне", "напиши на Python"),
     ("настрой нжинкс", "настрой Nginx"),
     ("подними постгрес", "подними PostgreSQL"),
@@ -58,7 +57,6 @@ def test_hyphenated():
     ("я в гитхабе", "я в GitHub"),
     ("запусти докером", "запусти Docker"),
     ("конфиг кубернетеса", "конфиг Kubernetes"),
-    ("работаю с джейсоном", "работаю с JSON"),
     ("в телеграме", "в Telegram"),
     ("в ноде и в ноду", "в Node.js и в Node.js"),
 ])
@@ -92,6 +90,10 @@ def test_whole_words_only():
     "конфигурация и конфиг лежат в папке",
     "работа над проектом идёт по плану, срок до пятницы",
     "жира нет, а вот хромая лошадь есть",
+    "вчера смотрел фильм с Джейсоном Стэтхэмом",
+    "найди НОД двух чисел",
+    "в комнате стоял запах озона",
+    "надо купить редис и зелень",
 ])
 def test_ordinary_russian_words_intact(text):
     assert apply(text) == text
@@ -104,6 +106,10 @@ def test_short_terms_exact_only():
     assert apply("вк") == "VK"
     assert apply("вка") == "вка"  # окончания к коротким не применяем
     assert apply("1с") == "1С"
+    # «нод» — это ещё и НОД, и родительный падеж от «нода»: замены нет.
+    assert apply("нод") == "нод"
+    assert apply("нода") == "Node.js"
+    assert apply("нодой") == "Node.js"
 
 
 def test_fuzzy_match_long_single_word():
@@ -145,10 +151,15 @@ def test_known_terms():
         assert need in terms, need
 
 
+# Термины без вариантов: русское написание совпадает с обычным словом, поэтому
+# замена не делается — термин остаётся подсказкой распознавателю.
+HINT_ONLY = {"Ozon"}
+
+
 def test_glossary_integrity():
     seen: dict[str, str] = {}
     for canon, variants in GLOSSARY:
-        assert variants, canon
+        assert variants or canon in HINT_ONLY, canon
         for v in variants:
             assert v == v.lower() and "ё" not in v and v == v.strip(), v
             assert "  " not in v, v

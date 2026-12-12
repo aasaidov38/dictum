@@ -153,7 +153,91 @@ def test_terminal_punctuation_is_normalized():
            "третье — перезапустить сервис!")
     out, changed = structure(src)
     assert changed
-    assert out == "- проверить логи;\n- обновить конфиг;\n- перезапустить сервис."
+    # Вопрос и восклицание — часть смысла, их не заменяем на точку с запятой.
+    assert out == ("- проверить логи;\n- обновить конфиг;"
+                   "\n- перезапустить сервис!")
+
+
+def test_question_mark_survives_in_item():
+    src = ("Первое — проверить, всё ли работает? Второе — обновить конфиг. "
+           "Третье — позвонить.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- проверить, всё ли работает?\n- обновить конфиг;"
+                   "\n- позвонить.")
+
+
+def test_single_letter_variant_is_not_a_connective():
+    # «вариант А» — буква, а не связка «а»: конец пункта не обрезаем.
+    src = ("Первое — скинуть вариант А. Второе — проверить вариант Б. "
+           "Третье — согласовать.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- скинуть вариант А;\n- проверить вариант Б;"
+                   "\n- согласовать.")
+
+
+def test_dot_file_is_preserved():
+    # «.env» — имя файла, а не разделитель в начале пункта.
+    src = ("Первое — открыть .env. Второе — поправить ключ. "
+           "Третье — перезапустить.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- открыть .env;\n- поправить ключ;\n- перезапустить.")
+
+
+def test_number_at_item_end_does_not_break_list():
+    # «оставить 5.» — число в пункте, а не маркер пятого пункта.
+    src = ("Первое — убрать минус -5. Второе — поставить 0. "
+           "Третье — проверить.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- убрать минус -5;\n- поставить 0;\n- проверить.")
+
+
+def test_tail_after_enumeration_is_not_glued_to_last_item():
+    # «После этого идём домой» сказано после списка, значит и стоит после него.
+    src = ("Первое — собрать логи. Второе — обновить конфиг. "
+           "Третье — перезапустить. После этого идём домой.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- собрать логи;\n- обновить конфиг;\n- перезапустить."
+                   "\n\nПосле этого идём домой.")
+
+
+def test_question_and_exclamation_together_survive():
+    src = ("Первое — собрать логи. Второе — обновить конфиг. "
+           "Третье — уйти?! Потом всё.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- собрать логи;\n- обновить конфиг;\n- уйти?!"
+                   "\n\nПотом всё.")
+
+
+def test_abbreviation_is_not_a_sentence_end():
+    # «ул. Ленина» — не конец предложения: хвост не отрезаем.
+    src = ("Первое — собрать логи. Второе — обновить конфиг. "
+           "Третье — сходить на ул. Ленина.")
+    out, changed = structure(src)
+    assert changed
+    assert out == ("- собрать логи;\n- обновить конфиг;"
+                   "\n- сходить на ул. Ленина.")
+
+
+def test_bogus_number_does_not_displace_real_item():
+    # Мусорная «5.» не должна отобрать место у настоящего четвёртого пункта.
+    src = "1. открыть 2. закрыть 3. оставить 5. 4. уйти"
+    out, changed = structure(src)
+    assert changed
+    assert out == "- открыть;\n- закрыть;\n- оставить 5;\n- уйти."
+
+
+def test_restart_of_enumeration_is_not_touched():
+    # Два перечисления подряд — не повод склеивать их в один список.
+    src = "1) раз 2) два 3) три 1) раз 2) два 3) три"
+    assert structure(src) == (src, False)
+    src = "первое открыть, второе закрыть, первое снова, третье уйти"
+    assert structure(src) == (src, False)
 
 
 def test_multiline_source_is_collapsed():

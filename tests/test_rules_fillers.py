@@ -7,11 +7,18 @@ from dictum.cleanup import rules
 
 
 @pytest.mark.parametrize("filler", [
-    "э-э-э", "ээээ", "м-м-м", "так вот", "короче говоря", "как говорится", "как его",
+    "э-э-э", "ээээ", "м-м-м", "так вот", "короче говоря", "как говорится",
 ])
 def test_common_hesitations_are_removed(filler):
     text = f"нам {filler} нужно закрыть задачу"
     assert filler not in rules.clean(text).lower()
+
+
+def test_kak_ego_is_real_words():
+    # «как его настроить» — вопрос, а не паразит: раньше «как его» удалялось
+    # всегда и фраза превращалась в «Покажи, настроить».
+    assert rules.clean("Покажи, как его настроить.") == "Покажи, как его настроить."
+    assert rules.clean("Как его перезапустить?") == "Как его перезапустить?"
 
 
 def test_words_containing_filler_are_not_touched():
