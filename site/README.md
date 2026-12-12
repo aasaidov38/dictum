@@ -24,15 +24,14 @@ site/
 
 Два места, оба публичные.
 
-**GitHub Releases** — `aasaidov38/dictum`, тег `v0.1.1`: оба файла и
+**GitHub Releases** — `aasaidov38/dictum`, текущий тег `v0.2.1`: оба файла и
 `SHA256SUMS.txt` с их хешами. Туда релиз публикует
 `.github/workflows/release.yml` по тегу, руками ничего заливать не нужно. Текст
 страницы релиза собирается из `packaging/release-body.md`, поэтому раздел
 «Code signing policy» на ней есть у каждой версии.
 
-Релиз там ровно один: `v0.1.0` остался тегом — ни файлов, ни описания, собранные
-для него установщик и архив на GitHub не выкладывались. Поэтому страница пишет
-«файлы этой версии», а не «все версии».
+Файлы лежат в релизах начиная с `v0.1.1`: `v0.1.0` остался тегом без файлов и
+описания. Поэтому страница пишет «файлы этой версии», а не «все версии».
 
 **Сервер** — `/opt/caddy/sites/dictum/download/`. В контейнере Caddy этот
 каталог виден как `/srv/sites/dictum` — так написано в Caddyfile.
@@ -42,11 +41,15 @@ site/
 ```
 /opt/caddy/sites/dictum/
   index.html  style.css  img/
-  download/Dictum-0.1.1-setup.exe          2,0 ГБ
-  download/Dictum-0.1.1-setup.exe.sha256
-  download/Dictum-0.1.1-portable.zip       1,9 ГБ
-  download/Dictum-0.1.1-portable.zip.sha256
+  download/Dictum-0.2.1-setup.exe          2,0 ГБ
+  download/Dictum-0.2.1-setup.exe.sha256
+  download/Dictum-0.2.1-portable.zip       1,9 ГБ
+  download/Dictum-0.2.1-portable.zip.sha256
+  download/SHA256SUMS.txt
 ```
+
+Файлы прошлых версий после проверки новой удаляются: держать 4 ГБ старых
+сборок незачем, страница ссылается только на текущую.
 
 На странице кнопка ведёт на сервер, рядом ссылка «зеркало GitHub». Порядок
 именно такой из-за скорости: замер из Иркутска на файлах версии 0.1.1 дал
@@ -55,30 +58,47 @@ site/
 GitHub — от получаса до часа.
 
 У GitHub есть жёсткий предел: **2 ГиБ на файл релиза**. `setup.exe` версии
-0.1.1 занимает 1,92 ГиБ, запас — 87 МиБ. Когда модели в установщике вырастут,
-файл перестанет помещаться, и его придётся либо делить на инсталлятор и
-отдельный пакет моделей, либо выносить в объектное хранилище. Git LFS для
-сборок не годится: на бесплатном тарифе это 2 ГБ хранилища и 2 ГБ трафика в
-месяц.
+0.2.1 занимает 1,92 ГиБ (2 061 342 052 байта), запас — 87 МиБ. Когда модели в
+установщике вырастут, файл перестанет помещаться, и его придётся либо делить на
+инсталлятор и отдельный пакет моделей, либо выносить в объектное хранилище.
+Git LFS для сборок не годится: на бесплатном тарифе это 2 ГБ хранилища и 2 ГБ
+трафика в месяц.
 
 ## Как выложить обновление
 
+Страница и картинки:
+
 ```powershell
-# страница и картинки
 scp site\index.html site\style.css assistant:/opt/caddy/sites/dictum/
 scp site\img\* assistant:/opt/caddy/sites/dictum/img/
-
-# файлы для скачивания (сначала собрать: packaging\make-installer.ps1)
-scp dist\Dictum-0.1.1-setup.exe dist\Dictum-0.1.1-setup.exe.sha256 assistant:/opt/caddy/sites/dictum/download/
-scp dist\Dictum-0.1.1-portable.zip dist\Dictum-0.1.1-portable.zip.sha256 assistant:/opt/caddy/sites/dictum/download/
 ```
+
+Файлы для скачивания сервер забирает сам из релиза — гнать 4 ГБ из Иркутска
+через `scp` незачем, у сервера канал датацентра:
+
+```bash
+ssh assistant
+cd /opt/caddy/sites/dictum/download
+base=https://github.com/aasaidov38/dictum/releases/download/v0.2.1
+curl -fsSL -O $base/SHA256SUMS.txt
+curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.1-setup.exe
+curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.1-portable.zip
+sha256sum -c SHA256SUMS.txt          # обе строки должны быть OK
+```
+
+Суммы для ссылок «sha256» берутся из того же `SHA256SUMS.txt`: в файле релиза
+строка `хеш  имя`, страница ожидает ровно такую же в
+`Dictum-0.2.1-setup.exe.sha256` и `Dictum-0.2.1-portable.zip.sha256`.
 
 Сертификат Let's Encrypt Caddy выпускает и продлевает сам, отдельной настройки
 не требует. Проверка после выкладки:
 
 ```powershell
-curl.exe -I https://dictum.saidov.dev/download/Dictum-0.1.1-setup.exe
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.2.1-setup.exe
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.2.1-portable.zip.sha256
 ```
+
+Размер в ответе (`content-length`) должен совпадать с размером файла в релизе.
 
 GitHub Pages не используется: страницу отдаёт Caddy на VPS `assistant`, а файлы
 для скачивания лежат рядом, в `download/`. Публичное зеркало
