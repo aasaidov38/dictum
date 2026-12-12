@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import gc
 import logging
 import queue
 import sys
@@ -20,7 +21,7 @@ from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import audio, insert, pipeline
+from . import audio, insert, mictest, pipeline
 from . import config as cfg_mod
 from .hotkey import HotkeyListener, HotkeyPoller, HotkeySpec
 from .stt import AutoEngine, EngineError
@@ -132,17 +133,22 @@ class DictationDaemon:
             LOG.error("движок не поднялся: %s", e)
         # Модель пунктуации весит сотни мегабайт: грузим её заранее, иначе
         # первая диктовка после старта ждёт десять секунд.
+        self._warmup_punctuation()
+
+    def _warmup_punctuation(self) -> None:
+        """Грузит модель пунктуации, если она включена. Ошибки не фатальны."""
         try:
             from .cleanup import punctuate
 
             mode = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
-            if mode != "off":
-                t1 = time.perf_counter()
-                thread = punctuate.prefetch()
-                if hasattr(thread, "join"):
-                    thread.join()
-                state = "готова" if punctuate.is_available() else "недоступна"
-                LOG.info("пунктуация %s за %.1f с", state, time.perf_counter() - t1)
+            if mode == "off":
+                return
+            t1 = time.perf_counter()
+            thread = punctuate.prefetch()
+            if hasattr(thread, "join"):
+                thread.join()
+            state = "готова" if punctuate.is_available() else "недоступна"
+            LOG.info("пунктуация %s за %.1f с", state, time.perf_counter() - t1)
         except Exception as e:  # noqa: BLE001 - без пунктуации диктовка работает
             LOG.warning("пунктуация не поднялась: %s", e)
 
@@ -226,25 +232,113 @@ class DictationDaemon:
             from dictum.ui import UiActions, UiBridge  # ленивый импорт: ядро живёт и без пакета
 
             def on_save(cfg: dict) -> None:
+                before_engine = str(self.cfg.get("stt", {}).get("engine", "auto")).lower()
+                before_device = cfg_mod.input_device(self.cfg)
+                before_punct = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
                 cfg_mod.save(cfg)
                 self.cfg = cfg
                 self.min_ms = int(cfg.get("ui", {}).get("min_utterance_ms", 300))
                 self.reload_hotkey()
+                # Настройки применились — теперь приводим память в соответствие:
+                # выбранный движок один, выключенная пунктуация не держит веса.
+                self._apply_engine_change(before_engine)
+                self._apply_device_change(before_device)
+                self._apply_punctuation_change(before_punct)
                 self._emit({"type": "config", "cfg": cfg})
 
             def on_capture(value: bool) -> None:
                 self._ui_capture = bool(value)
 
-            def on_test_mic() -> None:
-                LOG.info("проверка микрофона: уровень %.2f (во время записи)", self.recorder.level)
-
             actions = UiActions(
-                on_quit=quit_event.set, on_save=on_save, on_capture=on_capture, on_test_mic=on_test_mic
+                on_quit=quit_event.set, on_save=on_save, on_capture=on_capture,
+                run_mic_test=self._run_mic_test,
             )
             return UiBridge(self.cfg, actions)
         except Exception:  # noqa: BLE001
             LOG.exception("интерфейс не запустился, работаю в тихом режиме")
             return None
+
+    # --- проверка микрофона и применение настроек --------------------------
+
+    def _run_mic_test(self, on_level, on_phase):  # noqa: ANN001, ANN202
+        """Записывает несколько секунд и пробует распознать.
+
+        Вызывается из окна проверки (отдельный поток). Микрофон на время
+        проверки забирается у обычной записи: поток открывает наш Recorder,
+        а не тот, что ждёт горячую клавишу.
+        """
+        seconds = 4.0
+        if self._recording:
+            self.on_cancel()
+        self._ui_capture = True  # горячая клавиша не должна начать запись поверх
+        try:
+            device = cfg_mod.input_device(self.cfg)
+            self.recorder.close()
+            recorder = audio.Recorder(device=device)
+            on_phase("Записываю 4 секунды…")
+            try:
+                recorder.start()
+                started = time.monotonic()
+                while time.monotonic() - started < seconds:
+                    on_level(recorder.level)
+                    time.sleep(0.05)
+                clip = recorder.stop(tail_ms=100)
+            finally:
+                recorder.close()
+            report = mictest.analyze(clip.samples, clip.sample_rate, xruns=clip.xruns)
+            if report.verdict == "silent":
+                return report
+            samples = audio.for_asr(clip)
+            if len(samples) < 160:
+                return report
+            on_phase("Распознаю…")
+            try:
+                return mictest.attach_text(report, self._transcribe(samples).text)
+            except Exception as e:  # noqa: BLE001 - уровень важнее текста
+                LOG.warning("проверка микрофона: распознавание не удалось: %s", e)
+                return report
+        finally:
+            self._ui_capture = False
+
+    def _apply_engine_change(self, before: str) -> None:
+        """Смена модели: старая выгружается до прогрева новой.
+
+        Иначе на пике в памяти оказываются обе модели (по 400–900 МБ), и
+        переход на «лёгкий» Whisper только увеличивает потребление.
+        """
+        after = str(self.cfg.get("stt", {}).get("engine", "auto")).lower()
+        if after == before:
+            return
+        LOG.info("движок: %s -> %s, пересоздаю", before, after)
+        self.engine = build_engine(self.cfg)
+        gc.collect()
+        self.warmup()
+
+    def _apply_device_change(self, before) -> None:  # noqa: ANN001
+        after = cfg_mod.input_device(self.cfg)
+        if after == before:
+            return
+        if self._recording:
+            self.on_cancel()
+        self.recorder.close()
+        self.recorder = audio.Recorder(
+            device=after,
+            sample_rate=None,
+            stream_idle_s=float(self.cfg.get("ui", {}).get("stream_idle_s", 30)),
+        )
+        LOG.info("микрофон: %s -> %s", before, after)
+
+    def _apply_punctuation_change(self, before: str) -> None:
+        after = str(self.cfg.get("cleanup", {}).get("punctuate", "auto"))
+        if after == before:
+            return
+        if after.lower() == "off":
+            from .cleanup import punctuate
+
+            if punctuate.unload():
+                LOG.info("пунктуация выключена — модель выгружена из памяти")
+        else:
+            self._warmup_punctuation()
 
     def run_forever(self, ui: bool = True) -> int:
         quit_event = threading.Event()

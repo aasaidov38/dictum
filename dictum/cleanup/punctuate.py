@@ -201,6 +201,23 @@ def reset() -> None:
         _model, _retry_at, _last_error = None, 0.0, ""
 
 
+def unload() -> bool:
+    """Выгружает модель из памяти. True — веса действительно были загружены.
+
+    Пунктуация весит ~850 МБ, и держать её, когда пользователь её выключил,
+    незачем: возвращаем память системе сразу, а не после следующего перезапуска.
+    """
+    global _model, _retry_at, _last_error
+    with _lock:
+        had = _model is not None
+        _model, _retry_at, _last_error = None, 0.0, ""
+    if had:
+        import gc
+
+        gc.collect()
+    return had
+
+
 # --- публичный API ----------------------------------------------------------
 
 def _word_key(text: str) -> list[str]:

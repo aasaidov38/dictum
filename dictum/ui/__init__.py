@@ -20,7 +20,9 @@ class UiActions:
     on_quit: Callable[[], None] = _noop
     on_save: Callable[[dict], None] = _noop
     on_capture: Callable[[bool], None] = _noop
-    on_test_mic: Callable[[], None] | None = None
+    # Проверка микрофона: (on_level, on_phase) -> MicReport. Живёт в демоне,
+    # потому что там уже открыт движок и освобождён микрофон.
+    run_mic_test: Callable[[Callable[[float], None], Callable[[str], None]], object] | None = None
 
 
 def _request_path():
@@ -163,7 +165,7 @@ class UiBridge:
             if self._tray is None:
                 from .tray import Tray
 
-                self._tray = Tray(self.post, self.actions.on_test_mic is not None, self._recording)
+                self._tray = Tray(self.post, self.actions.run_mic_test is not None, self._recording)
         elif self._tray is not None:
             self._tray.close()
             self._tray = None
@@ -177,7 +179,7 @@ class UiBridge:
             overlay.show("listening")
         return overlay
 
-    def _open_settings(self):
+    def _open_settings(self, mic_test: bool = False):
         if self._settings is None:
             from .settings import Settings
 
@@ -191,6 +193,9 @@ class UiBridge:
         else:
             self._settings.window.deiconify()
             self._settings.window.lift()
+        if mic_test and self._settings is not None:
+            # Из трея: сразу проверка микрофона, а не просто настройки.
+            self._settings.open_mic_test()
 
     def _check_request(self):
         """Второй запуск просит показать настройки — открываем и убираем просьбу."""
@@ -223,8 +228,8 @@ class UiBridge:
     def _tray_command(self, command):
         if command == "settings":
             self._open_settings()
-        elif command == "test_mic" and self.actions.on_test_mic is not None:
-            self.actions.on_test_mic()
+        elif command == "test_mic" and self.actions.run_mic_test is not None:
+            self._open_settings(mic_test=True)
         elif command == "quit":
             self.actions.on_quit()
         elif command == "log":

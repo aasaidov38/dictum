@@ -32,6 +32,7 @@ class Settings:
         self.capturing = False
         self.held = []
         self.pending = None
+        self._mic_test = None
         self.window = window = tk.Toplevel(root)
         window.withdraw()
         self.theme = theme = T.Theme(window)
@@ -157,6 +158,7 @@ class Settings:
             self.hint.configure(text="Не удалось получить список микрофонов.")
         if selected not in microphones:
             microphones[selected] = f"Сохранённое устройство ({selected})"
+        self._mic_names = microphones
         box = tk.Frame(card("Распознавание"), bg=T.CARD)
         box.pack(fill="x")
         box.columnconfigure(1, weight=1)
@@ -168,11 +170,52 @@ class Settings:
             "auto": "Авто", "off": "Выключено",
         }, cfg.get("cleanup", {}).get("punctuate", "auto"))
 
+        # Модель распознавания: в памяти держим только выбранную. «Авто» —
+        # цепочка GigaAM -> Whisper, но и она загружает движки по одному.
+        engine_row = tk.Frame(box, bg=T.CARD)
+        engine_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(p(10), 0))
+        theme.label(engine_row, "Модель распознавания").pack(anchor="w")
+        self.engine = tk.StringVar(window, cfg.get("stt", {}).get("engine", "auto"))
+        T.Segmented(engine_row, theme, self.engine, (
+            ("auto", "Авто"),
+            ("gigaam", "GigaAM"),
+            ("whisper", "Whisper"),
+        ), inner_w).pack(anchor="w", pady=(p(6), 0))
+        theme.label(
+            box,
+            "В память попадает только выбранная модель. Авто — GigaAM, при сбое "
+            "Whisper. GigaAM точнее на русском, Whisper стартует легче: ему не "
+            "нужен torch.",
+            muted=True, wraplength=inner_w,
+        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(p(6), 0))
+
+        # --- Текст ---
+        box = card("Текст")
+        self.text_flags = {}
+        cleanup_cfg = cfg.get("cleanup", {})
+        for key, label, explanation in (
+            ("glossary", "Английские названия по-своему",
+             "гитхаб → GitHub, докер → Docker, жира → Jira, нжинкс → Nginx"),
+            ("structure", "Перечисления — списком",
+             "«первое… второе… третье» превращается в пункты с дефисами"),
+        ):
+            self.text_flags[key] = var = tk.BooleanVar(window, bool(cleanup_cfg.get(key, True)))
+            line = tk.Frame(box, bg=T.CARD, cursor="hand2")
+            line.pack(fill="x", pady=p(2))
+            switch = T.Switch(line, theme, var)
+            switch.pack(side="right")
+            name = theme.label(line, label, cursor="hand2")
+            name.pack(side="left", fill="x", expand=True)
+            name.bind("<Button-1>", lambda e, s=switch: s.toggle())
+            line.bind("<Button-1>", lambda e, s=switch: s.toggle())
+            theme.label(box, explanation, muted=True, wraplength=inner_w).pack(
+                fill="x", pady=(0, p(8)))
+
         # --- Кнопки ---
         T.Button(footer, theme, "Сохранить", self._save, primary=True).pack(side="right")
         T.Button(footer, theme, "Отмена", self.close).pack(side="right", padx=(0, p(6)))
-        if actions.on_test_mic is not None:
-            T.Button(footer, theme, "Проверить микрофон", actions.on_test_mic,
+        if actions.run_mic_test is not None:
+            T.Button(footer, theme, "Проверить микрофон", self.open_mic_test,
                      outline=True).pack(side="left")
         if quit_label:
             # Без трея у приложения нет другого способа выйти: кнопка нужна.
@@ -367,6 +410,10 @@ class Settings:
                          widget_size=sizes[size_combo.current()], **flags)
         combo, modes = self.punctuation
         cfg.setdefault("cleanup", {})["punctuate"] = modes[combo.current()]
+        cfg.setdefault("stt", {})["engine"] = self.engine.get()
+        cleanup = cfg.setdefault("cleanup", {})
+        for key, var in self.text_flags.items():
+            cleanup[key] = bool(var.get())
         self.actions.on_save(cfg)
         self.close()
 
@@ -384,11 +431,40 @@ class Settings:
             return False
         return True
 
+    def open_mic_test(self):
+        """Открыть окно проверки микрофона. Одно окно на настройки."""
+        runner = self.actions.run_mic_test
+        if runner is None:
+            return
+        if self._mic_test is not None:
+            try:
+                self._mic_test.window.deiconify()
+                self._mic_test.window.lift()
+                return
+            except tk.TclError:
+                self._mic_test = None
+        from .mictest import MicTestDialog
+
+        combo, devices = self.mic
+        device = devices[combo.current()]
+        name = self._mic_names.get(device, str(device))
+        self._mic_test = MicTestDialog(self.window, self.theme, runner, name,
+                                       on_close=self._mic_test_closed)
+
+    def _mic_test_closed(self):
+        self._mic_test = None
+
     def _quit(self):
         self.close()
         self.actions.on_quit()
 
     def close(self):
+        if self._mic_test is not None:
+            try:
+                self._mic_test.close()
+            except tk.TclError:
+                pass
+            self._mic_test = None
         try:
             self._end_capture(False)
         finally:

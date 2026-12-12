@@ -59,11 +59,29 @@ class EngineError(RuntimeError):
     pass
 
 
+def _terms_from_config(cfg: dict) -> list[str]:
+    """Термины для распознавателя: свои из настроек плюс встроенный глоссарий.
+
+    Whisper получает их как initial_prompt и заметно лучше пишет латиницу;
+    GigaAM подсказку не принимает, для него работает слой glossary в пайплайне.
+    """
+    cleanup = cfg.get("cleanup", {})
+    terms = [str(t) for t in (cleanup.get("terms") or []) if str(t).strip()]
+    if cleanup.get("glossary", True):
+        try:
+            from ..cleanup import glossary
+
+            terms.extend(glossary.known_terms())
+        except Exception:  # noqa: BLE001 - без подсказки распознавание работает
+            pass
+    return terms
+
+
 def _build_one(cfg: dict, name: str, terms: list[str] | None = None) -> Engine:
     """Создаёт конкретный движок (без «auto»)."""
     stt = cfg.get("stt", {})
     language = stt.get("language", "ru")
-    terms = terms if terms is not None else cfg.get("cleanup", {}).get("terms", [])
+    terms = terms if terms is not None else _terms_from_config(cfg)
 
     if name == "gigaam":
         from .gigaam_engine import GigaAMEngine

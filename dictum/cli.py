@@ -263,6 +263,38 @@ def cmd_engine(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fix(args: argparse.Namespace) -> int:
+    """Свои замены слов: «гитхаб» -> «GitHub Enterprise» и подобное.
+
+    Встроенный глоссарий знает общие термины, но не знает названий ваших
+    проектов. Здесь они добавляются в cleanup.fixes и применяются раньше
+    глоссария, то есть важнее него.
+    """
+    cfg = cfg_mod.load()
+    fixes = cfg.setdefault("cleanup", {}).setdefault("fixes", {})
+    if args.wrong is None:
+        if not fixes:
+            _out("Своих замен нет. Добавить: dictum.exe fix гитхаб GitHub")
+            return 0
+        for wrong, right in fixes.items():
+            _out(f"{wrong} -> {right}")
+        return 0
+    if args.remove:
+        if fixes.pop(args.wrong, None) is None:
+            _out(f"Замены «{args.wrong}» не было")
+            return 1
+        cfg_mod.save(cfg)
+        _out(f"Удалено: {args.wrong}")
+        return 0
+    if not args.right:
+        _out("Укажите, как писать: dictum.exe fix гитхаб GitHub")
+        return 2
+    fixes[args.wrong] = args.right
+    cfg_mod.save(cfg)
+    _out(f"Добавлено: {args.wrong} -> {args.right}")
+    return 0
+
+
 def _log_warnings_to_console() -> None:
     """Предупреждения об откатах движка видны сразу, а не только в журнале."""
     import logging
@@ -505,6 +537,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("engine", help="показать или задать движок распознавания")
     p.add_argument("name", nargs="?", default=None, help="auto | gigaam | whisper")
     p.set_defaults(func=cmd_engine)
+
+    p = sub.add_parser("fix", help="свои замены слов: fix гитхаб GitHub")
+    p.add_argument("wrong", nargs="?", default=None, help="как расслышали; пусто — показать список")
+    p.add_argument("right", nargs="?", default=None, help="как писать правильно")
+    p.add_argument("--remove", action="store_true", help="удалить замену")
+    p.set_defaults(func=cmd_fix)
 
     p = sub.add_parser("diagnose", help="проверить окружение по частям и показать причины сбоев")
     p.set_defaults(func=cmd_diagnose)

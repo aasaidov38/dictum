@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from . import config as cfg_mod
 from .cleanup import guard, postformat, prompt, punctuate, router, rules
+from .cleanup import glossary
 from .providers import ChainResult, Profile, ProviderError, _request
 
 
@@ -87,8 +88,32 @@ def process(
         res.notes.append(f"сбой LLM ({type(e).__name__}) — остались на правилах")
 
     res.level = "rules"
-    res.text = _fix_terms(_safe_rules(work, rules_text, res), cfg)
+    res.text = _finish(_safe_rules(work, rules_text, res), cfg)
     return res
+
+
+def _finish(text: str, cfg: dict) -> str:
+    """Последние слои: словарь пользователя -> английские термины -> структура.
+
+    Словарь пользователя идёт первым: его замены важнее встроенного глоссария,
+    и после замены кириллического варианта глоссарию уже нечего переписывать.
+    Структура — последней, чтобы регистр пункта не поехал после замены термина.
+    """
+    cleanup = cfg.get("cleanup", {})
+    text = _fix_terms(text, cfg)
+    if cleanup.get("glossary", True):
+        try:
+            text = glossary.apply(text)
+        except Exception:  # noqa: BLE001 - словарь не должен ломать вставку
+            pass
+    if cleanup.get("structure", True):
+        try:
+            from .cleanup import structure as structure_mod
+
+            text, _changed = structure_mod.structure(text)
+        except Exception:  # noqa: BLE001 - структура не должна ломать вставку
+            pass
+    return text
 
 
 def _fix_terms(text: str, cfg: dict) -> str:
@@ -152,7 +177,7 @@ def _try_llm(raw: str, rules_text: str, cfg: dict, res: Result, *, use_llm: bool
     # Самокоррекция законно сокращает текст втрое — в этом случае длину не проверяем.
     check = guard.check(guard_raw if guard_raw is not None else raw, chain_result.text, min_ratio=0.2 if decision.corrections else 0.45)
     if check.ok:
-        res.text = _fix_terms(postformat.polish(chain_result.text), cfg)
+        res.text = _finish(postformat.polish(chain_result.text), cfg)
         res.provider_id = chain_result.provider_id
         res.model = chain_result.model
         res.level = decision.level

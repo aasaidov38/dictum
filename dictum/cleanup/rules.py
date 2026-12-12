@@ -19,15 +19,25 @@ FILLERS_ALWAYS: tuple[str, ...] = (
     "типа того",
     "в общем-то",
     "собственно говоря",
+    "короче говоря",
+    "так вот",
+    "вот так вот",
+    "как говорится",
+    "как его",
+    "как её",
     "ёлки-палки",
     "ё-моё",
     "эээ",
+    "ээээ",
     "ээ",
     "э-э",
+    "э-э-э",
     "эм",
     "ммм",
+    "мммм",
     "мм",
     "м-м",
+    "м-м-м",
 )
 
 # Значимы в середине фразы («ну да», «вот этот»), поэтому удаляем только
@@ -51,7 +61,7 @@ def _alt(words: tuple[str, ...]) -> str:
 
 _ALWAYS_RE = re.compile(rf"(?<![\w-])(?:{_alt(FILLERS_ALWAYS)})(?![\w-])", re.IGNORECASE)
 _EDGE_RE = _alt(FILLERS_EDGE)
-_EDGE_START_RE = re.compile(rf"^\s*(?:(?:{_EDGE_RE})\s*,?\s*)+", re.IGNORECASE)
+_EDGE_START_RE = re.compile(rf"^\s*(?:(?:{_EDGE_RE})(?![\w-])\s*,?\s*)+", re.IGNORECASE)
 _EDGE_MID_RE = re.compile(rf",\s*(?:{_EDGE_RE})\s*,(?=\s|$)", re.IGNORECASE)
 _EDGE_AFTER_COMMA_RE = re.compile(rf",\s*(?:{_EDGE_RE})\s+(?=[А-Яа-яЁё])", re.IGNORECASE)
 
