@@ -256,6 +256,15 @@ def test_max_items_boundary_is_allowed():
     assert out == THREE_THINGS_LIST
 
 
+def test_eleven_word_items_are_refused_by_default():
+    ordinals = (
+        "первое", "второе", "третье", "четвёртое", "пятое", "шестое",
+        "седьмое", "восьмое", "девятое", "десятое", "одиннадцатое",
+    )
+    src = ", ".join(f"{ordinal} пункт {number}" for number, ordinal in enumerate(ordinals, 1))
+    assert structure(src) == (src, False)
+
+
 def test_eleven_numeric_items_are_refused_by_default():
     src = " ".join(f"{number}) шаг {number}" for number in range(1, 12))
     out, changed = structure(src)
@@ -354,3 +363,9 @@ def test_huge_valid_enumeration_refused_by_max_items():
     out, changed = structure(src)
     assert changed is False
     assert out == src
+
+def test_closing_paren_of_word_marker_does_not_leak():
+    src = "первое) открыть файл 2) сохранить 3) закрыть"
+    out, changed = structure(src)
+    assert changed is True
+    assert out == "- открыть файл;\n- сохранить;\n- закрыть."
