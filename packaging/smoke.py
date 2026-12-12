@@ -31,29 +31,41 @@ def _decode(raw: bytes) -> str:
         return raw.decode("cp1251", "replace")
 
 
-def run_capture(exe: Path, args: list[str], timeout: int = 120) -> tuple[str, int, int]:
+def run_capture(
+    exe: Path, args: list[str], timeout: int = 300
+) -> tuple[str, int, int, bool]:
     """Запускает exe с перенаправлением в файл, а не в трубу.
 
     Через трубу оконный exe не видит стандартный вывод и печатает только полосы
     загрузки весов. С файлом вывод доходит целиком — так же, как у пользователя
     в терминале.
+
+    Возвращает вывод, код, время и признак таймаута. Таймаут — не падение:
+    процесс мог просто подвиснуть (сеть, антивирус на свежей сборке), и тогда
+    важно показать, на чём он остановился, а не только трейс subprocess.
     """
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".txt")
     tmp.close()
+    timed_out = False
+    code = -1
     try:
         t0 = time.perf_counter()
         # stdout — файл, а не труба: так exe видит дескриптор и печатает всё.
         with open(tmp.name, "wb") as fh:
-            proc = subprocess.run(
-                [str(exe), *args],
-                cwd=str(ROOT),
-                stdout=fh,
-                stderr=subprocess.STDOUT,
-                timeout=timeout,
-            )
+            try:
+                proc = subprocess.run(
+                    [str(exe), *args],
+                    cwd=str(ROOT),
+                    stdout=fh,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout,
+                )
+                code = proc.returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
         ms = int((time.perf_counter() - t0) * 1000)
         text = _decode(Path(tmp.name).read_bytes()).strip()
-        return text, proc.returncode, ms
+        return text, code, ms, timed_out
     finally:
         try:
             os.unlink(tmp.name)
@@ -64,6 +76,16 @@ def run_capture(exe: Path, args: list[str], timeout: int = 120) -> tuple[str, in
 NOISE = ("Loading weights:", "it/s]", "s/it]")
 # Строки, которые меняются от запуска к запуску: время, задержки, путь к модели.
 VOLATILE = ("время:", "· ", "пунктуация восстановлена", "секунд")
+
+
+def tail(text: str, limit: int = 6) -> list[str]:
+    """Последние содержательные строки вывода.
+
+    Нужны, когда запуск упал или не уложился в таймаут: по ним видно, на чём
+    именно процесс встал (загрузка весов, распознавание, чистка).
+    """
+    lines = [ln.strip() for ln in text.replace("\r\n", "\n").split("\n")]
+    return [ln for ln in lines if ln and not any(n in ln for n in NOISE)][-limit:]
 
 
 def transcript(text: str) -> str:
@@ -104,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--exe", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path, help="куда сложить расшифровки")
     ap.add_argument("--engines", default="auto", help="через запятую: auto,whisper,gigaam")
+    ap.add_argument("--timeout", type=int, default=300, help="сколько секунд ждать один запуск exe")
     ap.add_argument("--baseline", type=Path, default=None, help="каталог с эталоном *.baseline.txt")
     ap.add_argument("--compare", action="store_true", help="сравнить с эталоном и упасть при расхождении")
     args = ap.parse_args(argv)
@@ -127,13 +150,20 @@ def main(argv: list[str] | None = None) -> int:
     for wav in wavs:
         for engine in engines:
             extra = [] if engine == "auto" else ["--engine", engine]
-            text, code, ms = run_capture(exe, ["file", str(wav), *extra])
+            text, code, ms, timed_out = run_capture(
+                exe, ["file", str(wav), *extra], timeout=args.timeout
+            )
             suffix = "" if engine == "auto" else f".{engine}"
             (outdir / f"{wav.stem}{suffix}.txt").write_text(text, encoding="utf-8")
-            ok = code == 0 and len(transcript(text)) > 10
+            ok = not timed_out and code == 0 and len(transcript(text)) > 10
             rows.append((wav.name, engine, ms, "ok" if ok else f"СБОЙ (код {code}, {len(transcript(text))} символов)"))
             if not ok:
-                problems.append(f"{wav.name} [{engine}]: код {code}, расшифровка «{transcript(text)[:80]}»")
+                reason = f"таймаут {args.timeout} с" if timed_out else f"код {code}"
+                problems.append(
+                    f"{wav.name} [{engine}]: {reason}, расшифровка «{transcript(text)[:80]}»"
+                )
+                for line in tail(text):
+                    problems.append(f"    {line}")
                 continue
             if args.compare and args.baseline is not None and engine == "auto":
                 ref = args.baseline / f"{wav.stem}.baseline.txt"
