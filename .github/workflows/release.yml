@@ -143,6 +143,19 @@ jobs:
           $signed = Get-ChildItem signed-setup -Filter *.exe | Select-Object -First 1
           Copy-Item $signed.FullName (Join-Path dist $unsigned.Name) -Force
 
+      - name: Манифест обновления
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+            $version = $tag -replace '^v', ''
+          } else {
+            $version = (Select-String -LiteralPath dictum/__init__.py -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+            $tag = "v$version"
+          }
+          $baseUrl = "https://github.com/aasaidov38/dictum/releases/download/$tag"
+          ./.venv/Scripts/python.exe packaging/make_update.py --package dist/dictum --version $version --out dist/update --base-url $baseUrl
+
       # --- Итоги ----------------------------------------------------------
       - name: Контрольные суммы
         shell: pwsh
@@ -215,9 +228,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $assets = @(
-            (Get-ChildItem dist/Dictum-*-setup.exe).FullName
-            (Get-ChildItem dist/Dictum-*-portable.zip).FullName
-            (Resolve-Path dist/SHA256SUMS.txt).Path
-          )
+          # Массив собираем через +=: у обновления два архива, и вложенный
+          # массив сломал бы разбор аргументов у gh.
+          $assets = @()
+          $assets += (Get-ChildItem dist/Dictum-*-setup.exe).FullName
+          $assets += (Get-ChildItem dist/Dictum-*-portable.zip).FullName
+          $assets += (Get-ChildItem -LiteralPath dist/update -Filter '*.zip' -File).FullName
+          $assets += (Resolve-Path dist/update/manifest.json).Path
+          $assets += (Resolve-Path dist/SHA256SUMS.txt).Path
           gh release create $tag @assets --title "Dictum $tag" --notes-file dist/RELEASE-BODY.md

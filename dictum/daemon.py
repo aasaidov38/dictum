@@ -18,11 +18,12 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import audio, insert, mictest, pipeline
+from . import audio, insert, mictest, pipeline, update
 from . import config as cfg_mod
 from .hotkey import HotkeyListener, HotkeyPoller, HotkeySpec
 from .mictest import MIC_TEST_SECONDS, SAVED_DEVICE
@@ -38,6 +39,8 @@ LOG = logging.getLogger("dictum")
 MIC_TEST_WAIT_S = 1.5
 # Сколько ждём конец прогрева выгружаемого движка при смене модели.
 ENGINE_JOIN_TIMEOUT_S = 5.0
+# Как часто приложение само заглядывает за обновлением при старте.
+UPDATE_CHECK_EVERY_S = 24 * 3600
 
 APP_STYLES = {
     "terminal": ("cmd", "powershell", "windows terminal", "терминал", "mintty", "conhost", "pty"),
@@ -142,6 +145,12 @@ class DictationDaemon:
         self._mic_test_lock = threading.Lock()  # одна проверка микрофона за раз
         self._level_stop: threading.Event | None = None
         self.min_ms = int(self.cfg.get("ui", {}).get("min_utterance_ms", 300))
+        # Обновление: одна загрузка за раз, готовая к установке подготовка и
+        # штатный выход (его даёт run_forever через quit_event).
+        self._update_lock = threading.Lock()
+        self._applied: update.Applied | None = None
+        self._quit_cb = None
+        self._update_thread: threading.Thread | None = None
 
     # --- защита от горячей клавиши ---------------------------------------
 
@@ -330,14 +339,181 @@ class DictationDaemon:
                 self._apply_punctuation_change(before_punct)
                 self._emit({"type": "config", "cfg": cfg})
 
+            self._quit_cb = quit_event.set
             actions = UiActions(
                 on_quit=quit_event.set, on_save=on_save, on_capture=self.on_capture,
                 run_mic_test=self._run_mic_test,
+                check_updates=self.check_updates,
+                install_update=self.install_update,
+                restart_for_update=self.restart_for_update,
             )
             return UiBridge(self.cfg, actions)
         except Exception:  # noqa: BLE001
             LOG.exception("интерфейс не запустился, работаю в тихом режиме")
             return None
+
+    # --- обновления ---------------------------------------------------------
+
+    @staticmethod
+    def _update_summary(info: update.UpdateInfo) -> dict:
+        """Плоский словарь для UI: окно не должно знать про dataclass'ы update."""
+        summary = {
+            "current": info.current,
+            "version": info.remote if info.available else "",
+            "available": bool(info.available),
+            "notes": info.notes,
+            "url": info.url,
+            "error": info.error,
+            "bytes": 0,
+            "needs_installer": False,
+            "can_install": False,
+            "models_changed": False,
+            "note": "",
+            "installer_url": str((info.installer or {}).get("url") or info.url or ""),
+        }
+        if not info.available:
+            return summary
+        summary["models_changed"] = bool(info.models_changed)
+        try:
+            plan = update.plan_update(info)
+        except Exception as e:  # noqa: BLE001 - без плана показываем хотя бы версию
+            LOG.warning("план обновления не построен: %s", e)
+            return summary
+        summary.update(
+            bytes=int(plan.download_bytes),
+            needs_installer=bool(plan.needs_installer),
+            can_install=bool(plan.components) and not plan.needs_installer,
+            note=plan.note,
+        )
+        return summary
+
+    def check_updates(self) -> dict:
+        """Проверяет версию синхронно (кнопка в окне зовёт её из своего потока).
+
+        Результат и возвращается, и уходит событием «update»: окно может быть
+        закрыто к моменту ответа, и тогда мост запомнит событие для следующего
+        открытия. Не бросает: update.check сам превращает сбои в info.error.
+        """
+        try:
+            info = update.check(self.cfg)
+            summary = self._update_summary(info)
+        except Exception as e:  # noqa: BLE001 - проверка не должна ронять поток UI
+            LOG.exception("проверка обновлений упала")
+            summary = {"available": False, "error": f"проверка не удалась: {e}",
+                       "current": update.current_version(), "version": ""}
+        if not summary.get("error"):
+            # Метку ставим только за удачную проверку: офлайн-старт не должен
+            # на сутки отключать следующую попытку.
+            self._save_last_check()
+        self._emit({"type": "update", "info": summary})
+        return summary
+
+    def _save_last_check(self) -> None:
+        try:
+            state = update.load_state()
+            state["last_check"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            update.save_state(state)
+        except OSError as e:  # noqa: BLE001 - метка не критична
+            LOG.debug("метка проверки обновлений не записана: %s", e)
+
+    def _update_due(self) -> bool:
+        """Пора ли проверять: включено, не из исходников, прошли сутки."""
+        if not (self.cfg.get("update") or {}).get("check_on_start", True):
+            return False
+        if not update.is_frozen():
+            return False  # из исходников обновлять нечего — тихо пропускаем
+        raw = str(update.load_state().get("last_check") or "")
+        try:
+            last = datetime.fromisoformat(raw)
+        except ValueError:
+            return True  # метки нет или она испорчена
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - last).total_seconds()
+        return age < 0 or age >= UPDATE_CHECK_EVERY_S  # «из будущего» — часы сбились
+
+    def check_updates_on_start(self) -> threading.Thread | None:
+        """Фоновая проверка при старте. Возвращает поток (или None, если не нужна)."""
+        try:
+            if not self._update_due():
+                return None
+        except Exception as e:  # noqa: BLE001
+            LOG.debug("решение о проверке обновлений не принято: %s", e)
+            return None
+        thread = threading.Thread(target=self.check_updates, name="update-check", daemon=True)
+        self._update_thread = thread
+        thread.start()
+        return thread
+
+    def install_update(self, on_progress=None) -> update.Applied:  # noqa: ANN001
+        """Скачивает и готовит обновление; зовётся из фонового потока окна.
+
+        Прогресс и итог уходят событиями. Ошибка превращается в «update-error»
+        с человеческим текстом (окно показывает его в статусе) и поднимается
+        дальше как UpdateError — вызывающий поток её просто проглатывает.
+        """
+        if not self._update_lock.acquire(blocking=False):
+            raise update.UpdateError("обновление уже скачивается")
+        try:
+            if not update.is_frozen():
+                # Проверяем до загрузки: update_now иначе скачал бы гигабайты и
+                # только потом отказал в подготовке установки.
+                raise update.UpdateError(
+                    "приложение запущено из исходников — обновление ставится только на собранную копию")
+
+            def progress(phase: str, done: int, total: int) -> None:
+                self._emit({"type": "update-progress", "phase": phase, "done": done, "total": total})
+                if on_progress is not None:
+                    on_progress(phase, done, total)
+
+            applied = update.update_now(self.cfg, on_progress=progress)
+            self._applied = applied
+            size = 0
+            try:  # размер для подписи; сбой подсчёта не повод терять готовое обновление
+                tree = Path(applied.base) / "tree"
+                size = sum((tree / rel).stat().st_size for rel in applied.files
+                           if (tree / rel).is_file())
+            except Exception:  # noqa: BLE001
+                pass
+            self._emit({"type": "update-ready", "version": applied.version,
+                        "files": len(applied.files), "bytes": size, "log": str(applied.log)})
+            return applied
+        except update.UpdateError as e:
+            self._emit({"type": "update-error", "message": str(e)})
+            raise
+        except Exception as e:  # noqa: BLE001 - в UI уходит понятный текст, подробности в журнал
+            LOG.exception("обновление не подготовлено")
+            message = f"обновление не удалось: {e}"
+            self._emit({"type": "update-error", "message": message})
+            raise update.UpdateError(message) from e
+        finally:
+            self._update_lock.release()
+
+    def restart_for_update(self, applied: update.Applied | None = None) -> bool:
+        """Запускает сценарий установки и штатно закрывает приложение.
+
+        Порядок важен: сначала сценарий (он стоит и ждёт выхода процесса), потом
+        выход. Процесс не убиваем — выход идёт тем же путём, что и из трея, и
+        закрывает клавишу, микрофон и окна как обычно. False — запуск не вышел,
+        приложение продолжает работать.
+        """
+        applied = applied or self._applied
+        if applied is None:
+            self._emit({"type": "update-error", "message": "нет подготовленного обновления"})
+            return False
+        try:
+            update.run_installer(applied)
+        except update.UpdateError as e:
+            self._emit({"type": "update-error", "message": str(e)})
+            return False
+        except Exception as e:  # noqa: BLE001 - не ломаем Tk-поток
+            LOG.exception("сценарий установки не запустился")
+            self._emit({"type": "update-error", "message": f"установка не запустилась: {e}"})
+            return False
+        quit_cb = self._quit_cb
+        if quit_cb is not None:
+            quit_cb()
+        return True
 
     # --- проверка микрофона и применение настроек --------------------------
 
@@ -480,6 +656,7 @@ class DictationDaemon:
             bridge = self._start_ui(quit_event) if ui else None
             if bridge is not None:
                 self.ui = bridge
+                self.check_updates_on_start()  # событие ляжет в очередь до старта Tk
                 # Выход из трея: будим главный поток, он стоит в bridge.start().
                 threading.Thread(
                     target=lambda: (quit_event.wait(), bridge.stop()), daemon=True

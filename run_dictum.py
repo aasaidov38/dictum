@@ -115,9 +115,29 @@ def _crash(exc: BaseException) -> None:
         pass
 
 
+def _confirm_update() -> None:
+    """Первый запуск после обновления: отметить установленную версию.
+
+    Обновление ставится отдельным сценарием, когда приложение уже закрыто,
+    поэтому записать «что установлено» может только следующий старт. Ошибка
+    тут ни на что не влияет: просто в следующий раз сверимся по хешам.
+    """
+    try:
+        from dictum import update
+
+        changed = update.confirm_installed()
+        if changed:
+            from dictum.daemon import LOG as _log
+
+            _log.info("обновление до %s подтверждено", changed)
+    except Exception:  # noqa: BLE001 - старт важнее учёта
+        pass
+
+
 def run(argv: list[str]) -> int:
     args = argv or ["serve"]
     if args[0] in DAEMON_COMMANDS or args[0].startswith("-"):
+        _confirm_update()
         from dictum.daemon import main
     else:  # check, mic, engine, add, set, ... — команды dictum.cli
         from dictum.cli import main

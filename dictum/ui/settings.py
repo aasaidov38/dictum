@@ -20,6 +20,48 @@ MODE_HINTS = {
 
 WIDGET_SIZES = {"compact": "Маленький", "normal": "Обычный"}
 
+# Заметки релиза в карточке не должны растягивать окно на пол-экрана.
+NOTES_LIMIT = 600
+
+
+def update_status(info: dict) -> str:
+    """Строка статуса по результату проверки (словарь из daemon.check_updates).
+
+    Отдельной чистой функцией: текст проверяется тестами без Tk и дисплея.
+    """
+    from .. import update
+
+    if info.get("error"):
+        return str(info["error"])
+    if not info.get("available"):
+        return "Новых версий нет"
+    version = info.get("version") or "?"
+    if info.get("needs_installer"):
+        return f"Доступна версия {version} — нужен установщик"
+    size = int(info.get("bytes") or 0)
+    if size:
+        return f"Доступна версия {version} (объём обновления {update.human_bytes(size)})"
+    return f"Доступна версия {version}"
+
+
+def update_notes(info: dict) -> str:
+    """Заметки релиза плюс пояснение плана (например, про веса моделей)."""
+    parts = [str(info.get("notes") or "").strip(), str(info.get("note") or "").strip()]
+    text = "\n".join(part for part in parts if part)
+    if len(text) > NOTES_LIMIT:
+        text = text[:NOTES_LIMIT].rstrip() + "…"
+    return text
+
+
+def progress_text(phase: str, done: int, total: int) -> str:
+    from .. import update
+
+    if phase == "unpack":
+        return "Распаковываю…"
+    if total:
+        return f"Скачано {update.human_bytes(done)} из {update.human_bytes(total)}"
+    return f"Скачано {update.human_bytes(done)}"
+
 
 class Settings:
     def __init__(self, root, cfg, actions, on_close, quit_label=False):
@@ -210,6 +252,15 @@ class Settings:
             line.bind("<Button-1>", lambda e, s=switch: s.toggle())
             theme.label(box, explanation, muted=True, wraplength=inner_w).pack(
                 fill="x", pady=(0, p(8)))
+
+        # --- Обновления ---
+        self._upd_card = None
+        self._upd_info: dict = {}
+        self._upd_busy = ""  # "" | "check" | "install"
+        self._upd_ready = False
+        if actions.check_updates is not None:
+            self._build_updates(card("Обновления"), inner_w)
+            self._upd_card = self.cards[-1]
 
         # --- Кнопки ---
         T.Button(footer, theme, "Сохранить", self._save, primary=True).pack(side="right")
@@ -455,6 +506,192 @@ class Settings:
 
     def _mic_test_closed(self):
         self._mic_test = None
+
+    # --- обновления -------------------------------------------------------
+
+    def _build_updates(self, box, inner_w):
+        """Раздел «Обновления». Всё долгое идёт в потоках, здесь только виджеты."""
+        from .. import update
+
+        theme, p = self.theme, self.theme.p
+        theme.label(box, f"Установлена версия {update.current_version()}").pack(fill="x")
+        self._upd_status = theme.label(box, "", wraplength=inner_w)
+        self._upd_status.pack(fill="x", pady=(p(4), 0))
+        # Заметки: раскладкой занимается _upd_refresh, пустой текст места не берёт.
+        self._upd_notes = theme.label(box, "", muted=True, wraplength=inner_w)
+
+        # Полоса загрузки: самодельная, ttk.Progressbar в нашей теме выглядит чужим.
+        self._upd_bar_w, bar_h = inner_w, p(6)
+        self._upd_progress = tk.Frame(box, bg=T.CARD)
+        self._upd_bar = tk.Canvas(self._upd_progress, width=inner_w, height=bar_h, bg=T.CARD,
+                                  bd=0, highlightthickness=0)
+        self._upd_bar.pack(fill="x", pady=(p(8), p(4)))
+        self._upd_bar_h = bar_h
+        self._upd_caption = theme.label(self._upd_progress, "", muted=True, wraplength=inner_w)
+        self._upd_caption.pack(fill="x")
+
+        self._upd_ready_row = tk.Frame(box, bg=T.CARD)
+        theme.label(self._upd_ready_row, "Обновление готово. Перезапустить сейчас?").pack(
+            fill="x", pady=(0, p(6)))
+        ready_buttons = tk.Frame(self._upd_ready_row, bg=T.CARD)
+        ready_buttons.pack(fill="x")
+        T.Button(ready_buttons, theme, "Перезапустить", self._upd_restart, primary=True,
+                 bg=T.CARD).pack(side="left")
+        T.Button(ready_buttons, theme, "Позже", self._upd_later, outline=True,
+                 bg=T.CARD).pack(side="left", padx=(p(6), 0))
+
+        self._upd_buttons = tk.Frame(box, bg=T.CARD)
+        self._upd_check_btn = T.Button(self._upd_buttons, theme, "Проверить обновления",
+                                       self._upd_check, outline=True, bg=T.CARD)
+        self._upd_install_btn = T.Button(self._upd_buttons, theme, "Обновить", self._upd_install,
+                                         primary=True, bg=T.CARD)
+        self._upd_dl_btn = T.Button(self._upd_buttons, theme, "Скачать установщик",
+                                    self._upd_download_page, primary=True, bg=T.CARD)
+        try:
+            failure = update.last_failure()
+        except Exception:  # noqa: BLE001 - служебный файл не должен мешать окну
+            failure = ""
+        if failure:
+            self._upd_status.configure(text=f"Прошлое обновление поставилось не полностью: {failure}")
+        self._upd_refresh()
+
+    def _upd_refresh(self):
+        """Расставляет кнопки и строки по текущему состоянию (только в Tk-потоке)."""
+        info, busy = self._upd_info, self._upd_busy
+        for widget in (self._upd_notes, self._upd_progress, self._upd_ready_row,
+                       self._upd_buttons, self._upd_check_btn, self._upd_install_btn,
+                       self._upd_dl_btn):
+            widget.pack_forget()
+        p = self.theme.p
+        if str(self._upd_notes.cget("text")).strip():
+            self._upd_notes.pack(fill="x", pady=(p(6), 0))
+        if busy == "install":
+            self._upd_progress.pack(fill="x")
+        if self._upd_ready:
+            self._upd_ready_row.pack(fill="x", pady=(p(8), 0))
+        self._upd_buttons.pack(fill="x", pady=(p(8), 0))
+        self._upd_check_btn.pack(side="left")
+        idle = not busy
+        if info.get("available") and info.get("needs_installer"):
+            if info.get("installer_url"):
+                self._upd_dl_btn.pack(side="left", padx=(p(6), 0))
+        elif info.get("available") and info.get("can_install", True) and not self._upd_ready:
+            self._upd_install_btn.pack(side="left", padx=(p(6), 0))
+        self._upd_check_btn.set_enabled(idle)
+        self._upd_install_btn.set_enabled(idle)
+        self._upd_dl_btn.set_enabled(idle)
+
+    def _upd_set_notes(self, text):
+        self._upd_notes.configure(text=text)
+        self._upd_refresh()
+
+    def _upd_set_bar(self, done, total):
+        bar = self._upd_bar
+        bar.delete("all")
+        w, h = self._upd_bar_w, self._upd_bar_h
+        T.rounded_rect(bar, 0, 0, w, h, h / 2, fill=T.FIELD_BORDER)
+        if total > 0 and done > 0:
+            fill = max(h, int(w * min(1.0, done / total)))
+            T.rounded_rect(bar, 0, 0, fill, h, h / 2, fill=T.PRIMARY)
+
+    def on_update_event(self, event):
+        """Событие демона (приходит из очереди моста, в Tk-потоке)."""
+        if self._upd_card is None:
+            return
+        kind = event.get("type")
+        if kind == "update":
+            info = event.get("info") or {}
+            self._upd_info = info
+            if self._upd_busy == "check":
+                self._upd_busy = ""
+            if self._upd_busy != "install":
+                self._upd_status.configure(text=update_status(info))
+            self._upd_set_notes(update_notes(info) if info.get("available") else "")
+        elif kind == "update-progress":
+            self._upd_busy = "install"
+            self._upd_set_bar(int(event.get("done") or 0), int(event.get("total") or 0))
+            self._upd_caption.configure(text=progress_text(
+                event.get("phase", "download"), int(event.get("done") or 0),
+                int(event.get("total") or 0)))
+            self._upd_refresh()
+        elif kind == "update-ready":
+            self._upd_busy = ""
+            self._upd_ready = True
+            self._upd_status.configure(text=f"Версия {event.get('version', '')} подготовлена")
+            self._upd_refresh()
+        elif kind == "update-error":
+            # Ошибка — текст в статусе, кнопки снова доступны.
+            self._upd_busy = ""
+            self._upd_status.configure(text=str(event.get("message") or "Обновление не удалось"))
+            self._upd_refresh()
+
+    def _upd_run(self, target):
+        """Запускает действие демона в потоке: Tk-поток не ждёт ни сети, ни диска."""
+        import threading
+
+        def work():
+            try:
+                target()
+            except Exception as e:  # noqa: BLE001 - причину демон уже отправил событием
+                LOG.debug("действие обновления завершилось ошибкой: %s", e)
+
+        threading.Thread(target=work, name="update-ui", daemon=True).start()
+
+    def _upd_check(self):
+        if self._upd_busy or self.actions.check_updates is None:
+            return
+        self._upd_busy = "check"
+        self._upd_status.configure(text="Проверяю…")
+        self._upd_refresh()
+        self._upd_run(self.actions.check_updates)
+
+    def _upd_install(self):
+        if self._upd_busy or self.actions.install_update is None:
+            return
+        self._upd_busy = "install"
+        self._upd_status.configure(text="Скачиваю обновление…")
+        self._upd_set_bar(0, 0)
+        self._upd_caption.configure(text="Подключаюсь…")
+        self._upd_refresh()
+        self._upd_run(self.actions.install_update)
+
+    def _upd_download_page(self):
+        import webbrowser
+
+        url = self._upd_info.get("installer_url") or self._upd_info.get("url")
+        if url:
+            webbrowser.open(url)
+
+    def _upd_restart(self):
+        restart = self.actions.restart_for_update
+        if restart is None:
+            return
+        self._upd_ready = False
+        self._upd_status.configure(text="Перезапускаю…")
+        self._upd_refresh()
+        # Запуск сценария — это Popen, но и он уходит в поток: окно не замирает.
+        self._upd_run(restart)
+
+    def _upd_later(self):
+        self._upd_ready = False
+        self._upd_status.configure(text="Обновление скачано, но не установлено. Перезапуск предложим снова, "
+                                           "когда вы откроете настройки.")
+        self._upd_refresh()
+
+    def open_updates(self):
+        """Из трея: показать раздел и сразу проверить."""
+        if self._upd_card is None:
+            return
+
+        def reveal():
+            try:
+                total = max(1, self.body.winfo_reqheight())
+                self.scroll.yview_moveto(max(0.0, min(1.0, self._upd_card.winfo_y() / total)))
+            except tk.TclError:
+                pass
+
+        self.window.after_idle(reveal)
+        self._upd_check()
 
     def _quit(self):
         self.close()

@@ -169,6 +169,72 @@ def cmd_route(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_update(args: argparse.Namespace) -> int:
+    """Проверка и установка новой версии: update [--check] [--yes]."""
+    from . import update as up
+
+    cfg = cfg_mod.load()
+    url = (args.url or "").strip() or None
+    _out(f"Установлена версия {up.current_version()}.")
+    info = up.check(cfg, url=url)
+    if info.error:
+        _out(f"Проверить не удалось: {info.error}")
+        return 1
+    if not info.available:
+        _out("Новых версий нет.")
+        return 0
+    _out(f"Доступна версия {info.remote}." + (f" Опубликована {info.published}." if info.published else ""))
+    if info.notes:
+        _out("Что нового:\n" + "\n".join(f"  {line}" for line in info.notes.strip().splitlines()[:10]))
+    plan = up.plan_update(info)
+    if plan.needs_installer:
+        _out(f"Требуется установщик: {plan.note}")
+        link = str(info.installer.get("url") or info.url or "")
+        if link:
+            _out(f"Скачать: {link}")
+        return 2
+    if not plan.components:
+        _out("Файлы уже совпадают с релизом — обновлять нечего.")
+        return 0
+    names = ", ".join(component.name for component in plan.components)
+    _out(
+        f"Скачать: {up.human_bytes(plan.download_bytes)} "
+        f"(компоненты: {names}; модели не трогаем), заменить файлов: {plan.items}."
+    )
+    if args.check:
+        return 0
+    if not args.yes:
+        _out("Дальше: приложение закроется, файлы заменятся, программа запустится снова.")
+        try:
+            answer = input("Продолжить? [д/н] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return 1
+        if answer not in {"д", "да", "y", "yes"}:
+            _out("Отменено.")
+            return 1
+    last = [0.0]
+
+    def on_progress(phase: str, done: int, total: int) -> None:
+        if phase != "download" or not total:
+            return
+        percent = done * 100 // total
+        if percent >= last[0] + 10 or done >= total:
+            last[0] = percent
+            _out(f"  {up.human_bytes(done)} из {up.human_bytes(total)} ({percent}%)")
+
+    try:
+        applied = up.update_now(cfg, url=url, on_progress=on_progress)
+    except up.UpdateError as e:
+        _out(f"Обновление не удалось: {e}")
+        return 1
+    _out(f"Готово к установке: {len(applied.files)} файлов, сценарий {applied.script}.")
+    _out("Закройте Диктум (значок в трее → «Выход»): установка начнётся после выхода")
+    _out("и программа запустится снова сама. Версия запишется после первого старта.")
+    up.run_installer(applied)
+    _out(f"Журнал установки: {applied.log}")
+    return 0
+
+
 def cmd_autostart(args: argparse.Namespace) -> int:
     """Показывает или меняет автозапуск при входе в Windows."""
     from . import autostart
@@ -556,6 +622,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("demo", help="прогнать примеры")
     p.add_argument("--llm", action="store_true")
     p.set_defaults(func=cmd_demo)
+
+    p = sub.add_parser("update", help="проверить и поставить новую версию")
+    p.add_argument("--check", action="store_true", help="только проверить, без скачивания")
+    p.add_argument("--yes", action="store_true", help="не спрашивать подтверждения")
+    p.add_argument("--url", default="", help="свой адрес манифеста (для проверки сборки)")
+    p.set_defaults(func=cmd_update)
 
     p = sub.add_parser("autostart", help="показать, включить или выключить автозапуск")
     p.add_argument("state", nargs="?", choices=["status", "on", "off"], default="status")

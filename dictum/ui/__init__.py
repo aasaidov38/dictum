@@ -10,6 +10,9 @@ __all__ = ["UiActions", "UiBridge"]
 
 LOG = logging.getLogger(__name__)
 
+# События демона про обновление: проверка, прогресс загрузки, готовность, сбой.
+UPDATE_EVENTS = frozenset({"update", "update-progress", "update-ready", "update-error"})
+
 
 def _noop(*args):
     pass
@@ -26,6 +29,12 @@ class UiActions:
     # передан — сохранённый); cancel — threading.Event: закрытие окна просит
     # прервать запись.
     run_mic_test: Callable[..., object] | None = None
+    # Обновления (живут в демоне, окно зовёт их из фоновых потоков):
+    # check_updates() -> dict; install_update(on_progress=None) -> Applied;
+    # restart_for_update(applied=None) -> bool. None — раздел «Обновления» скрыт.
+    check_updates: Callable[..., object] | None = None
+    install_update: Callable[..., object] | None = None
+    restart_for_update: Callable[..., object] | None = None
 
 
 def _request_path():
@@ -49,6 +58,9 @@ class UiBridge:
         self._drain_job = None
         self._recording = self._latched = False
         self._tray_failed = False
+        # Последние итоговые события обновления: окно могло быть закрыто, когда
+        # фоновая проверка закончилась, — новое окно получит их при открытии.
+        self._update_events: dict[str, dict] = {}
 
     def post(self, event: dict) -> None:
         self._events.put_nowait(event)
@@ -126,6 +138,8 @@ class UiBridge:
             LOG.warning("значок трея недоступен, открываю окно настроек")
             self._tray_failed = True
             self._open_settings()
+        elif kind in UPDATE_EVENTS:
+            self._update_event(event)
         elif kind == "state":
             state = event["value"]
             if state not in ("idle", "listening", "processing", "done", "error"):
@@ -168,7 +182,8 @@ class UiBridge:
             if self._tray is None:
                 from .tray import Tray
 
-                self._tray = Tray(self.post, self.actions.run_mic_test is not None, self._recording)
+                self._tray = Tray(self.post, self.actions.run_mic_test is not None, self._recording,
+                                  can_update=self.actions.check_updates is not None)
         elif self._tray is not None:
             self._tray.close()
             self._tray = None
@@ -182,12 +197,32 @@ class UiBridge:
             overlay.show("listening")
         return overlay
 
-    def _open_settings(self, mic_test: bool = False):
+    def _update_event(self, event):
+        """Событие обновления: запоминаем итог и передаём открытому окну."""
+        kind = event["type"]
+        if kind == "update":
+            # Новая проверка отменяет старые «готово»/«ошибка» только если версия иная.
+            self._update_events["update"] = event
+            self._update_events.pop("update-error", None)
+        elif kind in ("update-ready", "update-error"):
+            self._update_events[kind] = event
+            if kind == "update-ready":
+                self._update_events.pop("update-error", None)
+        if self._settings is not None:
+            try:
+                self._settings.on_update_event(event)
+            except Exception:  # noqa: BLE001 - окно не должно ронять разбор очереди
+                LOG.exception("событие обновления не показано")
+
+    def _open_settings(self, mic_test: bool = False, updates: bool = False):
         if self._settings is None:
             from .settings import Settings
 
             self._settings = Settings(self._root, self.cfg, self.actions, self._settings_closed,
                                       quit_label=self._tray_failed)
+            for kind in ("update", "update-ready", "update-error"):
+                if kind in self._update_events:
+                    self._settings.on_update_event(self._update_events[kind])
             if self._tray_failed:
                 self._settings.hint.configure(
                     text="Значок в трей поставить не удалось, поэтому меню у часов нет.\n"
@@ -199,6 +234,9 @@ class UiBridge:
         if mic_test and self._settings is not None:
             # Из трея: сразу проверка микрофона, а не просто настройки.
             self._settings.open_mic_test()
+        if updates and self._settings is not None:
+            # Из трея: показываем раздел обновлений и сразу проверяем.
+            self._settings.open_updates()
 
     def _check_request(self):
         """Второй запуск просит показать настройки — открываем и убираем просьбу."""
@@ -233,6 +271,8 @@ class UiBridge:
             self._open_settings()
         elif command == "test_mic" and self.actions.run_mic_test is not None:
             self._open_settings(mic_test=True)
+        elif command == "updates" and self.actions.check_updates is not None:
+            self._open_settings(updates=True)
         elif command == "quit":
             self.actions.on_quit()
         elif command == "log":
