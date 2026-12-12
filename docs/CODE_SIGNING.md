@@ -15,7 +15,7 @@ Foundation, поэтому издателем в свойствах файла �
 
 Заявка в SignPath Foundation отправлена в ноябре 2026 года, ответа пока нет: для
 исполняемых программ они проверяют репутацию проекта, а он выпущен недавно.
-**Сборки 0.2.1 пока не подписаны**: Windows покажет «Неизвестный издатель»,
+**Сборки 0.2.2 пока не подписаны**: Windows покажет «Неизвестный издатель»,
 SmartScreen предупредит при первом запуске установщика. Целостность проверяется по
 sha256, опубликованным рядом со ссылками на скачивание.
 
@@ -52,8 +52,8 @@ SignPath требует, чтобы имя и версия продукта бы
 
 | файл | ProductName | ProductVersion | откуда берётся |
 | --- | --- | --- | --- |
-| `dictum.exe` | `Dictum` | `0.2.1` | `packaging/version_info.txt`, подключается в `dictum.spec` |
-| `Dictum-0.2.1-setup.exe` | `Dictum` | `0.2.1` | `VersionInfo*` в `packaging/installer.iss` |
+| `dictum.exe` | `Dictum` | `0.2.2` | `packaging/version_info.txt`, подключается в `dictum.spec` |
+| `Dictum-0.2.2-setup.exe` | `Dictum` | `0.2.2` | `VersionInfo*` в `packaging/installer.iss` |
 
 Согласованность этих трёх источников (`dictum.__version__`, ресурс exe,
 `installer.iss`) проверяет `tests/test_version_metadata.py` — расхождение
@@ -97,19 +97,19 @@ SignPath требует, чтобы имя и версия продукта бы
 ## Как проверить подпись
 
 ```powershell
-Get-AuthenticodeSignature .\Dictum-0.2.1-setup.exe | Format-List Status, SignerCertificate
-signtool verify /pa /v .\Dictum-0.2.1-setup.exe
+Get-AuthenticodeSignature .\Dictum-0.2.2-setup.exe | Format-List Status, SignerCertificate
+signtool verify /pa /v .\Dictum-0.2.2-setup.exe
 ```
 
 `Status` должен быть `Valid`, издатель — SignPath Foundation. Отозванный или
 просроченный сертификат даст `UnknownError` или `NotSigned`, даже если файл
 запускается.
 
-Подпись есть только у будущих сборок: у 0.1.0, 0.1.1 и 0.2.1 издатель не указан. Хеш
+Подпись есть только у будущих сборок: у 0.1.0, 0.1.1 и 0.2.2 издатель не указан. Хеш
 проверяется независимо от подписи:
 
 ```powershell
-Get-FileHash .\Dictum-0.2.1-setup.exe -Algorithm SHA256
+Get-FileHash .\Dictum-0.2.2-setup.exe -Algorithm SHA256
 ```
 
 ## Чего подпись не делает

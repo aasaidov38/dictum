@@ -128,8 +128,8 @@ Inno Setup как `/DAppVersion`. Рядом живут ещё два места
 
 | файл | что это | размер |
 |---|---|---|
-| `Dictum-0.2.1-setup.exe` | установщик (Inno Setup), модели внутри | 2,0 ГБ |
-| `Dictum-0.2.1-portable.zip` | архив: распаковать и запустить `dictum.exe` | 1,9 ГБ |
+| `Dictum-0.2.2-setup.exe` | установщик (Inno Setup), модели внутри | 2,0 ГБ |
+| `Dictum-0.2.2-portable.zip` | архив: распаковать и запустить `dictum.exe` | 1,9 ГБ |
 
 Оба собираются `packaging\make-installer.ps1`. Полезных нагрузок с серверным
 распознаванием нет: версия с моделями на сервере отложена, черновик проекта
@@ -232,8 +232,8 @@ packaging\make-installer.ps1 -SkipBuild # только установщик из
 сайт. GitHub-релиз собирается тем же workflow по тегу и служит второй копией,
 зеркалом для страницы и точкой для подписи.
 
-Предел GitHub — 2 ГиБ на файл релиза. `setup.exe` версии 0.2.1 занимает
-1,92 ГиБ (2 061 342 052 байта), запас 87 МиБ. Когда установщик перерастёт
+Предел GitHub — 2 ГиБ на файл релиза. `setup.exe` версии 0.2.2 занимает
+1,92 ГиБ (2 061 342 312 байт), запас 82 МиБ. Когда установщик перерастёт
 предел, GitHub перестанет принимать файл, и сборку придётся делить: инсталлятор
 отдельно, модели отдельным архивом.
 
@@ -242,9 +242,9 @@ packaging\make-installer.ps1 -SkipBuild # только установщик из
 ```bash
 ssh assistant
 cd /opt/caddy/sites/dictum/download
-base=https://github.com/aasaidov38/dictum/releases/download/v0.2.1
+base=https://github.com/aasaidov38/dictum/releases/download/v0.2.2
 curl -fsSL -O $base/SHA256SUMS.txt
-curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.1-setup.exe
+curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.2-setup.exe
 sha256sum -c SHA256SUMS.txt
 ```
 
@@ -253,7 +253,7 @@ sha256sum -c SHA256SUMS.txt
 целым:
 
 ```
-b5b7a6ece4c8d6801b361607ebd57f8f92d8045e745891b9248c4e21c09df1ee  Dictum-0.2.1-setup.exe
+c93e88f97cba6d14c1356e3125e05614c1f5e13243dfc698536fe525c0e436a1  Dictum-0.2.2-setup.exe
 ```
 
 ## Проверка перед переносом

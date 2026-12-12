@@ -92,9 +92,9 @@ Reputation, всё остальное в таблице выше остаётс�
 | --- | --- |
 | OSI-лицензия без двойного лицензирования | [LICENSE](../LICENSE), MIT |
 | Сборка из исходников, проверяемая | `.github/workflows/release.yml`, тег `v*` |
-| Выпущенная версия в том виде, который подписываем | релиз `v0.2.1`, тег и GitHub Release; файлы есть и у `v0.1.1` |
+| Выпущенная версия в том виде, который подписываем | релиз `v0.2.2`, тег и GitHub Release; файлы есть и у `v0.1.1` |
 | Политика подписи на главной и на странице загрузки | раздел «Code signing policy» на https://dictum.saidov.dev |
-| Политика подписи в тексте релиза | страницы релизов `v0.2.1` и `v0.1.1`, шаблон [packaging/release-body.md](../packaging/release-body.md), шаг «Тело релиза» в CI |
+| Политика подписи в тексте релиза | страницы релизов `v0.2.2` и `v0.1.1`, шаблон [packaging/release-body.md](../packaging/release-body.md), шаг «Тело релиза» в CI |
 | Фраза «Free code signing provided by SignPath.io, certificate by SignPath Foundation» | [site/index.html](../site/index.html), [CODE_SIGNING.md](CODE_SIGNING.md) |
 | Роли: коммиты, ревью, одобрение подписи | [CODE_SIGNING.md](CODE_SIGNING.md), раздел «Роли в проекте» |
 | Политика приватности | https://dictum.saidov.dev/#privacy |

@@ -39,7 +39,7 @@
     <h1>Наговариваете — получаете готовый текст</h1>
     <p class="lead">Dictum слушает правый Ctrl, распознаёт русскую речь на этом же компьютере и вставляет текст с запятыми и заглавными в любое окно. Звук никуда не отправляется.</p>
     <div class="hero-actions">
-      <a class="btn" href="/download/Dictum-0.2.1-setup.exe">Скачать установщик</a>
+      <a class="btn" href="/download/Dictum-0.2.2-setup.exe">Скачать установщик</a>
       <a class="btn ghost" href="#how">Как это работает</a>
     </div>
     <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,4 ГБ на диске, интернет не нужен.</p>
@@ -113,7 +113,7 @@
     </div>
 
     <figure class="shot-app">
-      <img src="img/settings.png" alt="Окно настроек Dictum: горячая клавиша, режим включения, переключатели, микрофон и пунктуация" width="718" height="1009">
+      <img src="img/settings.png" alt="Окно настроек Dictum: горячая клавиша, режим включения, переключатели, микрофон, пунктуация и модель распознавания" width="702" height="1122">
       <figcaption>Настройки открываются из значка у часов: горячая клавиша с перехватом нажатия, режим, микрофон, вставка, пунктуация, автозапуск</figcaption>
     </figure>
   </div>
@@ -172,15 +172,15 @@
       <article>
         <h3>Установщик</h3>
         <p>Ярлык на рабочем столе и в меню «Пуск», запись в списке установленных программ, запуск при входе по желанию. Права администратора не нужны.</p>
-        <div class="file"><a class="btn" href="/download/Dictum-0.2.1-setup.exe">Скачать установщик</a><div class="meta"><span class="size">2,0 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.2.1-setup.exe.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.2.1/Dictum-0.2.1-setup.exe">зеркало GitHub</a></div></div>
+        <div class="file"><a class="btn" href="/download/Dictum-0.2.2-setup.exe">Скачать установщик</a><div class="meta"><span class="size">2,0 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.2.2-setup.exe.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.2.2/Dictum-0.2.2-setup.exe">зеркало GitHub</a></div></div>
       </article>
       <article>
         <h3>Портативная</h3>
         <p>Один архив: распаковать в любую папку и запустить <span class="num">dictum.exe</span>. Ничего не устанавливается и ничего не пишется в реестр — удобно с флешки.</p>
-        <div class="file"><a class="btn ghost" href="/download/Dictum-0.2.1-portable.zip">Скачать архив</a><div class="meta"><span class="size">1,9 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.2.1-portable.zip.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.2.1/Dictum-0.2.1-portable.zip">зеркало GitHub</a></div></div>
+        <div class="file"><a class="btn ghost" href="/download/Dictum-0.2.2-portable.zip">Скачать архив</a><div class="meta"><span class="size">1,9 ГБ · модели внутри</span><a class="sum" href="/download/Dictum-0.2.2-portable.zip.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.2.2/Dictum-0.2.2-portable.zip">зеркало GitHub</a></div></div>
       </article>
     </div>
-    <p class="mono" style="margin-top: 24px;">Файлы этой версии, контрольные суммы и список изменений — <a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.1">github.com/aasaidov38/dictum/releases</a></p>
+    <p class="mono" style="margin-top: 24px;">Файлы этой версии, контрольные суммы и список изменений — <a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.2">github.com/aasaidov38/dictum/releases</a></p>
     <div class="hero-actions" style="margin-top: 32px;">
       <a class="btn ghost" href="#faq">Частые вопросы</a>
     </div>
@@ -193,9 +193,9 @@
     <h2>Code signing policy</h2>
     <p>Сборки Dictum подписываются бесплатной подписью кода для открытых проектов: <b>free code signing provided by SignPath.io, certificate by SignPath Foundation</b>. Ключ подписи хранится на HSM у SignPath и не лежит ни в репозитории, ни у автора, поэтому подпись подтверждает не личность автора, а происхождение файла: он собран на GitHub Actions из исходников <a href="https://github.com/aasaidov38/dictum">aasaidov38/dictum</a> по тегу релиза.</p>
     <ul>
-      <li><b>Сейчас подписи нет.</b> Заявка в SignPath Foundation отправлена в ноябре 2026 года, решения пока нет: для исполняемых программ там проверяют репутацию проекта, а он выпущен недавно. Текущая сборка 0.2.1 не подписана, Windows покажет «Неизвестный издатель».</li>
-      <li><b>Что будет подписано:</b> <span class="num">dictum.exe</span> и установщик <span class="num">Dictum-0.2.1-setup.exe</span>. Портативный архив не подписывается, но внутри него лежит подписанный <span class="num">dictum.exe</span>.</li>
-      <li><b>Метаданные файла:</b> имя и версия продукта прописаны в самом exe (<span class="num">ProductName=Dictum</span>, <span class="num">ProductVersion=0.2.1</span>) и совпадают в каждой сборке — по ним подпись привязывается к конкретному продукту.</li>
+      <li><b>Сейчас подписи нет.</b> Заявка в SignPath Foundation отправлена в ноябре 2026 года, решения пока нет: для исполняемых программ там проверяют репутацию проекта, а он выпущен недавно. Текущая сборка 0.2.2 не подписана, Windows покажет «Неизвестный издатель».</li>
+      <li><b>Что будет подписано:</b> <span class="num">dictum.exe</span> и установщик <span class="num">Dictum-0.2.2-setup.exe</span>. Портативный архив не подписывается, но внутри него лежит подписанный <span class="num">dictum.exe</span>.</li>
+      <li><b>Метаданные файла:</b> имя и версия продукта прописаны в самом exe (<span class="num">ProductName=Dictum</span>, <span class="num">ProductVersion=0.2.2</span>) и совпадают в каждой сборке — по ним подпись привязывается к конкретному продукту.</li>
     </ul>
     <div class="cols">
       <div>
