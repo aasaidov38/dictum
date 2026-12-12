@@ -102,6 +102,12 @@ class MicTestDialog:
             y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 2)
         except tk.TclError:
             x = y = 100
+        # Окно поверх настроек: под панель задач ему тоже заезжать нельзя.
+        frame_w, frame_h = T.frame_extents(self.window)
+        area = T.work_area()
+        if area:
+            x = max(area[0], min(x, area[2] - w - frame_w))
+            y = max(area[1], min(y, area[3] - h - frame_h))
         self.window.geometry(f"{w}x{h}+{x}+{y}")
 
     # --- запуск -----------------------------------------------------------

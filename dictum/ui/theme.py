@@ -521,6 +521,34 @@ def work_area():
     return None
 
 
+def frame_extents(window):
+    """Рамка и заголовок окна: (ширина, высота) в физических px.
+
+    Геометрия Tk задаёт клиентскую область, поэтому на экране окно выше и
+    шире заданного. Пока окно не показано, точных размеров нет — считаем по
+    системным метрикам: заголовок и двойная рамка.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        if window.winfo_viewable():
+            hwnd = user32.GetParent(window.winfo_id()) or window.winfo_id()
+            outer, client = wintypes.RECT(), wintypes.RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(outer)) and \
+                    user32.GetClientRect(hwnd, ctypes.byref(client)):
+                w = (outer.right - outer.left) - (client.right - client.left)
+                h = (outer.bottom - outer.top) - (client.bottom - client.top)
+                if 0 <= w < 200 and 0 <= h < 200:
+                    return w, h
+        caption = user32.GetSystemMetrics(4)  # SM_CYCAPTION
+        frame = user32.GetSystemMetrics(32) or 8  # SM_CXSIZEFRAME
+        return 2 * frame, caption + 2 * frame
+    except Exception:
+        return 0, 0
+
+
 def round_window_corners(window):
     """Best-effort: скруглить углы окна на Windows 11 (ошибки глушим)."""
     try:

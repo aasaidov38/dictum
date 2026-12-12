@@ -102,6 +102,7 @@ class Settings:
         self._width, self._card_w = width, card_w
         self._viewport = 0
         self._placed = False
+        self._x = self._y = 0
         self.cards = []
         ui = cfg["ui"]
 
@@ -282,15 +283,22 @@ class Settings:
             c.bind("<Configure>", lambda e: window.after_idle(self._fit))
         T.round_window_corners(window)
         window.deiconify()
+        # До показа рамка окна была оценена по системным метрикам: теперь она
+        # известна точно, и окно можно подвинуть на пару пикселей.
+        window.after_idle(self._fit)
 
     # --- геометрия окна ---------------------------------------------------
 
     def _max_height(self) -> int:
-        """Предел высоты окна: рабочая область без панели задач."""
+        """Предел клиентской высоты окна: рабочая область без панели задач.
+
+        Из рабочей области вычитаем рамку с заголовком: Tk задаёт геометрию
+        клиентской части, а на экране окно выше заданного на их толщину.
+        """
         area = T.work_area()
-        if area:
-            return area[3] - area[1] - self.theme.p(8)
-        return int(self.window.winfo_screenheight() * 0.94)
+        height = (area[3] - area[1]) if area else int(self.window.winfo_screenheight() * 0.94)
+        _, frame_h = T.frame_extents(self.window)
+        return max(self.theme.p(240), height - frame_h - self.theme.p(8))
 
     def _fit(self):
         """Подогнать окно под содержимое; если не влезает — оставить прокрутку."""
@@ -301,16 +309,23 @@ class Settings:
             # Всё, кроме самих карточек: шапка, кнопки и отступы.
             fixed = self.window.winfo_reqheight() - self.scroll.winfo_reqheight()
             body_h = self.body.winfo_reqheight()
-            viewport = max(self.theme.p(80), min(body_h, self._max_height() - fixed))
+            limit = self._max_height()
+            # Если даже на минимум прокрутки места нет, режем и его: окно
+            # обязано остаться на экране целиком, пусть список и станет ниже.
+            room = limit - fixed
+            floor = min(self.theme.p(80), max(self.theme.p(1), room))
+            viewport = max(floor, min(body_h, room))
             if viewport != self._viewport:
                 self._viewport = viewport
                 self.scroll.configure(height=viewport)
                 self.window.update_idletasks()
-            height = fixed + viewport
+            height = min(fixed + viewport, limit)
             if abs(self.window.winfo_height() - height) > 1:
                 if self._placed:
                     # Высоту меняем на месте: подсказка не должна двигать окно.
-                    self.window.geometry(f"{self._width}x{height}")
+                    # Но низ окна держим над панелью задач.
+                    y = self._clamp_y(height, self._y)
+                    self.window.geometry(f"{self._width}x{height}+{self._x}+{y}")
                 else:
                     self._place(height)
                     self._placed = True
@@ -323,9 +338,18 @@ class Settings:
         area = T.work_area()
         left, top, right, bottom = area or (0, 0, self.window.winfo_screenwidth(),
                                             self.window.winfo_screenheight())
-        x = left + max(0, (right - left - self._width) // 2)
-        y = top + max(0, (bottom - top - height) // 2)
-        self.window.geometry(f"{self._width}x{height}+{x}+{y}")
+        frame_w, frame_h = T.frame_extents(self.window)
+        self._x = left + max(0, (right - left - self._width - frame_w) // 2)
+        self._y = top + max(0, (bottom - top - height - frame_h) // 2)
+        self.window.geometry(f"{self._width}x{height}+{self._x}+{self._y}")
+
+    def _clamp_y(self, height: int, y: int) -> int:
+        """Не дать низу окна уехать за рабочую область."""
+        area = T.work_area()
+        if not area:
+            return y
+        _, frame_h = T.frame_extents(self.window)
+        return max(area[1], min(y, area[3] - height - frame_h))
 
     def _scroll_region(self) -> None:
         self.scroll.configure(scrollregion=self.scroll.bbox("all"))
