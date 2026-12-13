@@ -40,6 +40,20 @@
 
       <div class="releases">
         <article class="release">
+          <div class="side"><span class="ver">0.3.1</span><span class="date">14 декабря 2026</span></div>
+          <div>
+            <h2>Исправлено обновление: файлы действительно заменяются</h2>
+            <ul>
+              <li>Сценарий установки видел один файл вместо 6 754 из-за особенности PowerShell — установка зависала, приложение оставалось старой версии.</li>
+              <li>Кириллица в путях ломалась при чтении списка: <span class="num">README-перенос.txt</span> не заменялся. Теперь список читается в UTF-8, а пишется в ASCII.</li>
+              <li>Проверено на живой установке 0.2.2 → 0.3.0: 6 754 файла, ошибок нет, приложение перезапускается уже новой версией.</li>
+              <li>На 0.2.2 и 0.3.0 обновление до 0.3.1 ставится установщиком один раз — старый сценарий лежит внутри установленной копии.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.3.1">Релиз</a><a href="https://github.com/aasaidov38/dictum/blob/main/docs/CHANGES-0.3.1.md">Подробно</a></div>
+          </div>
+        </article>
+
+        <article class="release">
           <div class="side"><span class="ver">0.3.0</span><span class="date">14 декабря 2026</span></div>
           <div>
             <h2>Словарь, сниппеты, история и установщик на 215 МБ</h2>

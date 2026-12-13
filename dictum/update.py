@@ -620,7 +620,13 @@ while ((Get-Process -Name dictum -ErrorAction SilentlyContinue) -and (Get-Date) 
     Start-Sleep -Milliseconds 300
 }}
 
-$files = @(Get-Content -LiteralPath (Join-Path $Base 'files.json') -Raw | ConvertFrom-Json)
+# ConvertFrom-Json отдаёт массив одним объектом, поэтому @(...) вокруг пайпа
+# давал ровно один элемент («файлов к замене: 1»): сценарий видел один
+# «файл» с массивом путей и зависал. Присваиваем без @() и нормализуем.
+# -Encoding UTF8 обязателен: в Windows PowerShell 5.1 Get-Content без него
+# читает файл без BOM как ANSI и ломает кириллицу в путях («README-перенос.txt»).
+$files = Get-Content -LiteralPath (Join-Path $Base 'files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($files -isnot [array]) {{ $files = @($files) }}
 $failed = @()
 $done = 0
 Write-Log ('файлов к замене: {{0}}' -f $files.Count)
@@ -709,8 +715,10 @@ def prepare_install(plan: Plan, tree: Path, changed: list[str], *, base: Path | 
     manifest = [
         {"path": rel, "sha256": _expected_hash(plan.info, rel)} for rel in sorted(changed)
     ]
+    # Только ASCII: сценарий читает этот файл в Windows PowerShell 5.1, а он
+    # без -Encoding UTF8 декодирует UTF-8 без BOM как ANSI и ломает кириллицу.
     (work / "files.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=True, indent=1), encoding="utf-8"
     )
     script = work / "install.ps1"
     script.write_text(

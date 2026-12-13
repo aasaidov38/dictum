@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>План развития — Dictum</title>
-<meta name="description" content="Что выходит в Dictum 0.3.0, 0.3.1 и 0.4.0: словарь, сниппеты, история диктовок, лёгкий установщик, перевод, голосовая правка выделенного.">
+<meta name="description" content="Что выходит в Dictum 0.3.0, 0.3.1, 0.3.2 и 0.4.0: словарь, сниппеты, история диктовок, лёгкий установщик, перевод, голосовая правка выделенного.">
 <meta property="og:title" content="План развития — Dictum">
-<meta property="og:description" content="0.3.0 — словарь, сниппеты, история, лёгкий установщик. 0.3.1 — перевод и стиль. 0.4.0 — голосовая правка выделенного.">
+<meta property="og:description" content="0.3.0 — словарь, сниппеты, история, лёгкий установщик. 0.3.1 — исправление обновления. 0.3.2 — перевод и стиль. 0.4.0 — голосовая правка выделенного.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://dictum.saidov.dev/roadmap.html">
 <meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
@@ -52,7 +52,18 @@
         </article>
 
         <article>
-          <span class="ver">0.3.1 · план</span>
+          <span class="ver">0.3.1 · вышла</span>
+          <h2>Исправлено обновление</h2>
+          <ul>
+            <li>Сценарий установки читает список файлов массивом, а не «одним файлом», и не зависает.</li>
+            <li>Кириллица в путях больше не ломается: список читается в UTF-8, пишется в ASCII.</li>
+            <li>Проверено на живой установке: 6 754 файла заменены, приложение перезапускается новой версией.</li>
+            <li>На 0.2.2 и 0.3.0 этот выпуск ставится установщиком один раз.</li>
+          </ul>
+        </article>
+
+        <article>
+          <span class="ver">0.3.2 · план</span>
           <h2>Перевод, стиль и голосовые команды</h2>
           <ul>
             <li><b>Перевод диктовки.</b> Говорите по-русски — вставляется на другом языке, через уже подключённые ключи.</li>

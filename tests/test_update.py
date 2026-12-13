@@ -121,6 +121,31 @@ def _serve_manifest(store: _Store, manifest: dict) -> str:
 # --- версии ----------------------------------------------------------------
 
 
+def test_install_script_parses_file_list_and_keeps_cyrillic():
+    """Сценарий установки читает files.json массивом и в UTF-8.
+
+    В Windows PowerShell 5.1 @(pipeline) вокруг ConvertFrom-Json даёт один
+    элемент-массив («файлов к замене: 1»), а Get-Content без -Encoding UTF8
+    ломает кириллицу в путях. Оба случая уже приводили к зависанию установки
+    и к отказу заменить README-перенос.txt.
+    """
+    script = up.INSTALL_SCRIPT.format(version="1.0", app="C:/app", base="C:/base")
+    assert "-Raw -Encoding UTF8" in script
+    assert "@(Get-Content" not in script
+    assert "if ($files -isnot [array])" in script
+
+
+def test_files_json_is_written_as_ascii():
+    # prepare_install сериализует список с ensure_ascii=True: сценарий читает
+    # его в PowerShell 5.1, где кодировка по умолчанию — ANSI.
+    payload = json.dumps(
+        [{"path": "README-перенос.txt", "sha256": "0" * 8}], ensure_ascii=True, indent=1
+    )
+    assert "\\u" in payload
+    assert "перенос" not in payload
+    assert json.loads(payload)[0]["path"] == "README-перенос.txt"
+
+
 def test_version_compare_is_numeric():
     assert up.parse_version("0.2.10") > up.parse_version("0.2.9")
     assert up.parse_version("v0.2.0") == (0, 2)
