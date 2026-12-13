@@ -15,9 +15,29 @@ REQUIRED = (
     "Sentry Nginx Apache Caddy Cloudflare AWS Azure S3 Lambda OpenAI ChatGPT GPT Claude "
     "Anthropic DeepSeek PyTorch TensorFlow Pandas NumPy FastAPI Django Flask React Vue Angular "
     "npm pip PyInstaller Trello Miro Steam Excel Word PowerPoint Outlook Teams SharePoint 1С "
-    "Wildberries Ozon Avito VK Habr Reddit Twitter Facebook Instagram TikTok LinkedIn Spotify OBS"
+    "Wildberries Ozon Avito VK Habr Reddit Twitter Facebook Instagram TikTok LinkedIn Spotify OBS "
+    "Яндекс Кинопоиск Иви Окко RuTube Сбер Тинькофф ВТБ ЮMoney AliExpress Alibaba Amazon eBay Etsy "
+    "Booking Uber Netflix Twitch Vimeo SoundCloud Deezer Shazam Substack Patreon Boosty Viber "
+    "WeChat Signal Threads Mastodon Bluesky Википедия Dropbox iCloud Obsidian Evernote Airtable "
+    "ClickUp Todoist Jitsi PayPal Stripe Wise Revolut Binance Coinbase Bybit MetaMask "
+    "PlayStation Xbox Nintendo Ubisoft Rockstar JetBrains WebStorm Rider CLion GoLand DataGrip "
+    "Swagger OpenAPI gRPC WebSocket WebRTC JWT OAuth SSO SAML LDAP Kerberos VPN SSH FTP SMTP "
+    "DNS DHCP TCP UDP IP TLS SSL CDN DDoS XSS CSRF CAPTCHA CPU GPU SSD HDD NVMe USB HDMI BIOS "
+    "UEFI LLM NLP OCR RAG MVP SLA KPI CRM ERP SEO SaaS B2B B2C Podman Helm Istio Envoy HAProxy "
+    "Tomcat MinIO Maven Gradle CMake Bazel Yarn Vite Webpack ESLint Prettier Jest Cypress "
+    "Playwright Selenium Pytest Spring Hibernate Blazor Tauri Svelte Nuxt PHP Haskell Dart Lua "
+    "MATLAB Solidity Fortran COBOL Perl Apple MacBook Samsung Xiaomi Huawei Honor Sony LG Intel "
+    "AMD NVIDIA Qualcomm ASUS Acer Lenovo Dell Logitech Razer Kingston Seagate MikroTik "
+    "Microsoft Adobe Autodesk Unity Salesforce IBM Oracle Siemens Philips Xerox Tesla SpaceX Meta "
+    "Photoshop InDesign Lightroom AutoCAD GIMP Inkscape Audacity SketchUp Blender Sketch Canva "
+    "Gemini Copilot Midjourney Llama Mistral Perplexity Grok Whisper LangChain Ollama GigaAM"
 ).split() + ["VS Code", "Visual Studio", "IntelliJ IDEA", "Sublime Text", "Google Cloud",
-             "Hugging Face", "Node.js", "Inno Setup", "Stack Overflow"]
+             "Hugging Face", "Node.js", "Inno Setup", "Stack Overflow", "Yandex Cloud",
+             "VK Видео", "VK Музыка", "Google Docs", "Google Sheets", "Google Drive",
+             "Google Meet", "OneDrive", "Apple Music", "Stable Diffusion", "After Effects",
+             "Adobe Illustrator", "Premiere Pro", "Active Directory", "Argo CD", "Spring Boot",
+             "Epic Games", "Battle.net", "TP-Link", "Unreal Engine", "DaVinci Resolve",
+             "Docker Compose", "CI/CD", ".NET", "ASP.NET", "Next.js", "CI/CD"]
 
 
 @pytest.mark.parametrize("src, expected", [
@@ -94,6 +114,19 @@ def test_whole_words_only():
     "найди НОД двух чисел",
     "в комнате стоял запах озона",
     "надо купить редис и зелень",
+    # соседи новых терминов: обычные слова не должны стать брендами
+    "на берегу Амазонки шумит лес",
+    "в зоопарке старый мастодонт",
+    "над морем дует мистраль",
+    "в зоопарке живёт лама",
+    "мои одноклассники придут в гости",
+    "купил обсидиан и блендер для смузи",
+    "сигнал пропал и старт отменили",
+    "в магазине есть киви и юла",
+    "иллюстратор нарисовал премьера",
+    "офис и скетч остались в папке",
+    "виза и канва лежат на столе",
+    "медиум сказал, что всё хорошо",
 ])
 def test_ordinary_russian_words_intact(text):
     assert apply(text) == text
@@ -115,6 +148,35 @@ def test_short_terms_exact_only():
 def test_fuzzy_match_long_single_word():
     assert apply("кубернейтес") == "Kubernetes"
     assert apply("дженкинзз") == "Jenkins"
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("открой яндекс", "открой Яндекс"),
+    ("зайди в нетфликс", "зайди в Netflix"),
+    ("скинь в дропбокс", "скинь в Dropbox"),
+    ("настрой впн", "настрой VPN"),
+    ("проверь днс", "проверь DNS"),
+    ("залей в гугл докс", "залей в Google Docs"),
+    ("купи на алиэкспресс", "купи на AliExpress"),
+    ("сохрани в айклауд", "сохрани в iCloud"),
+    ("оплати через пейпал", "оплати через PayPal"),
+    ("собери через мавен", "собери через Maven"),
+    ("обнови градл", "обнови Gradle"),
+    ("подними спринг бут", "подними Spring Boot"),
+    ("включи иксбокс", "включи Xbox"),
+    ("в телеге про тредс", "в телеге про Threads"),
+])
+def test_services_and_abbreviations(src, expected):
+    assert apply(src) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "амазонка, мастодонт, мистраль, лама",
+    "обсидиан, блендер, сигнал, одноклассники",
+    "киви, юла, виза, канва, премьер, офис",
+])
+def test_brand_lookalike_words_intact(text):
+    assert apply(text) == text
 
 
 def test_multiword_is_exact_only():
@@ -142,7 +204,7 @@ def test_empty_and_plain():
 
 def test_known_terms():
     terms = known_terms()
-    assert len(terms) >= 110
+    assert len(terms) >= 350
     assert len(terms) == len(set(terms))
     assert terms == [c for c, _ in GLOSSARY]
     for t in terms:
@@ -153,7 +215,8 @@ def test_known_terms():
 
 # Термины без вариантов: русское написание совпадает с обычным словом, поэтому
 # замена не делается — термин остаётся подсказкой распознавателю.
-HINT_ONLY = {"Ozon"}
+HINT_ONLY = {"Ozon", "Odnoklassniki", "Дзен", "Signal", "Blender", "Sketch", "Canva",
+             "Meta", "QIWI", "Obsidian"}
 
 
 def test_glossary_integrity():
