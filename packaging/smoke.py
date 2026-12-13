@@ -165,6 +165,12 @@ def main(argv: list[str] | None = None) -> int:
                 for line in tail(text):
                     problems.append(f"    {line}")
                 continue
+            # GigaAM отдаёт текст без знаков, поэтому на нём пунктуация обязана
+            # отработать. Молчаливый откат модели в 0.2.2 проходил проверку:
+            # текст распознавался, а запятые терялись без единой ошибки.
+            if engine == "gigaam" and "пунктуация не применена" in text:
+                problems.append(f"{wav.name} [gigaam]: пакет собрался без модели пунктуации")
+                rows[-1] = (wav.name, engine, ms, "БЕЗ ПУНКТУАЦИИ")
             if args.compare and args.baseline is not None and engine == "auto":
                 ref = args.baseline / f"{wav.stem}.baseline.txt"
                 if ref.is_file():
