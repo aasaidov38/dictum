@@ -24,7 +24,7 @@ site/
 
 Два места, оба публичные.
 
-**GitHub Releases** — `aasaidov38/dictum`, текущий тег `v0.2.3`: оба файла и
+**GitHub Releases** — `aasaidov38/dictum`, текущий тег `v0.3.0`: оба файла и
 `SHA256SUMS.txt` с их хешами. Туда релиз публикует
 `.github/workflows/release.yml` по тегу, руками ничего заливать не нужно. Текст
 страницы релиза собирается из `packaging/release-body.md`, поэтому раздел
@@ -41,10 +41,10 @@ site/
 ```
 /opt/caddy/sites/dictum/
   index.html  style.css  img/
-  download/Dictum-0.2.3-setup.exe          2,0 ГБ
-  download/Dictum-0.2.3-setup.exe.sha256
-  download/Dictum-0.2.3-portable.zip       1,9 ГБ
-  download/Dictum-0.2.3-portable.zip.sha256
+  download/Dictum-0.3.0-setup.exe          210 МБ
+  download/Dictum-0.3.0-setup.exe.sha256
+  download/Dictum-0.3.0-portable.zip       255 МБ
+  download/Dictum-0.3.0-portable.zip.sha256
   download/SHA256SUMS.txt
 ```
 
@@ -57,10 +57,10 @@ site/
 попытки шли на 0,5 МБ/с. Два гигабайта с сервера приходят за шесть минут, с
 GitHub — от получаса до часа.
 
-У GitHub есть жёсткий предел: **2 ГиБ на файл релиза**. `setup.exe` версии
-0.2.3 занимает 1,89 ГиБ (2 034 633 456 байт), запас — 107 МиБ. Когда модели в
-установщике вырастут, файл перестанет помещаться, и его придётся либо делить на
-инсталлятор и отдельный пакет моделей, либо выносить в объектное хранилище.
+У GitHub есть жёсткий предел: **2 ГиБ на файл релиза**. Установщик 0.3.0 весит
+210 МБ, архив весов — 1,68 ГиБ (1 809 066 535 байт): оба помещаются с запасом.
+Веса лежат на нашем сервере в `/opt/caddy/sites/dictum/models/v1/` и дублируются
+GitHub-релизом `models-v1`; приложение берёт их оттуда при первом запуске.
 Git LFS для сборок не годится: на бесплатном тарифе это 2 ГБ хранилища и 2 ГБ
 трафика в месяц.
 
@@ -79,23 +79,23 @@ scp site\img\* assistant:/opt/caddy/sites/dictum/img/
 ```bash
 ssh assistant
 cd /opt/caddy/sites/dictum/download
-base=https://github.com/aasaidov38/dictum/releases/download/v0.2.3
+base=https://github.com/aasaidov38/dictum/releases/download/v0.3.0
 curl -fsSL -O $base/SHA256SUMS.txt
-curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.3-setup.exe
-curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.2.3-portable.zip
+curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.3.0-setup.exe
+curl -fL --retry 5 --retry-all-errors -O $base/Dictum-0.3.0-portable.zip
 sha256sum -c SHA256SUMS.txt          # обе строки должны быть OK
 ```
 
 Суммы для ссылок «sha256» берутся из того же `SHA256SUMS.txt`: в файле релиза
 строка `хеш  имя`, страница ожидает ровно такую же в
-`Dictum-0.2.3-setup.exe.sha256` и `Dictum-0.2.3-portable.zip.sha256`.
+`Dictum-0.3.0-setup.exe.sha256` и `Dictum-0.3.0-portable.zip.sha256`.
 
 Сертификат Let's Encrypt Caddy выпускает и продлевает сам, отдельной настройки
 не требует. Проверка после выкладки:
 
 ```powershell
-curl.exe -I https://dictum.saidov.dev/download/Dictum-0.2.3-setup.exe
-curl.exe -I https://dictum.saidov.dev/download/Dictum-0.2.3-portable.zip.sha256
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.3.0-setup.exe
+curl.exe -I https://dictum.saidov.dev/download/Dictum-0.3.0-portable.zip.sha256
 ```
 
 Размер в ответе (`content-length`) должен совпадать с размером файла в релизе.
