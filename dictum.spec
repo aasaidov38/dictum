@@ -31,8 +31,12 @@ excludes = ["pytest", "matplotlib", "IPython", "notebook", "pandas", "scipy.test
             "torch.testing", "torch.testing.*", "torch.utils.benchmark", "torch.utils.benchmark.*",
             "torch._inductor", "torch._inductor.*", "torch._functorch", "torch._functorch.*",
             "torch.distributed", "torch.distributed.*", "torch.multiprocessing", "torch.mp",
-            "sympy", "sympy.*", "networkx", "networkx.*", "pygments", "pygments.*", "mpmath",
-            "mpmath.*", "IL", "torchinfo", "torchvision", "torchtext", "torchgen"]
+            # sympy, mpmath и networkx вырезать нельзя: их через torch подтягивает
+            # transformers при импорте BertForTokenClassification — без sympy
+            # пунктуация в собранном приложении не загружается (поймано на 0.2.3).
+            "pygments", "pygments.*", "IL", "torchinfo", "torchvision", "torchtext"]
+# torchgen вырезать нельзя: его импортирует gigaam, без него основной движок
+# в сборке недоступен и приложение молча уходит на whisper (проверено на 0.2.3).
 # unittest вырезать нельзя: его импортирует gigaam, без него движок отваливается
 # и сборка silently работает только на whisper.
 
