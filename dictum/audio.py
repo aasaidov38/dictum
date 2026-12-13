@@ -74,6 +74,12 @@ class Recorder:
         self._idle_timer: threading.Timer | None = None
         self._active = False
         self._level = 0.0
+        # Пол и пик для нормировки уровня: тихие гарнитуры и USB-микрофоны
+        # дают речь около -50 дБ, громкие — около -20. Без адаптации шкала
+        # либо не шевелится, либо всегда упирается в максимум.
+        self._floor_db = -70.0
+        self._peak_db = -25.0
+        self._level_primed = False
 
     @property
     def level(self) -> float:
@@ -114,11 +120,32 @@ class Recorder:
                     self._xruns += 1
                 self._chunks.append(indata.copy().reshape(-1))
                 rms = float(np.sqrt(np.mean(np.square(indata, dtype=np.float64)))) if len(indata) else 0.0
-                # Речь у микрофона — это примерно -40…-10 дБ: растягиваем на шкалу 0..1.
-                raw = min(1.0, max(0.0, (20 * np.log10(rms + 1e-9) + 50.0) / 45.0))
+                # Уровень для индикатора, а не для распознавания: считаем
+                # громкость в дБ и нормируем между шумовым полом и плавающим
+                # пиком речи. Тогда тихий микрофон и громкий дают одинаково
+                # выразительную полоску, а настоящая тишина остаётся нулём.
+                db = 20.0 * float(np.log10(rms + 1e-9))
+                if not self._level_primed:
+                    # Первый блок — точка отсчёта: он же пол. Иначе при старте
+                    # в тишине шкала несколько секунд «догоняет» пол и
+                    # индикатор показывает сигнал там, где его нет.
+                    self._floor_db = db
+                    self._peak_db = db + 6.0
+                    self._level_primed = True
+                if db < self._floor_db:
+                    self._floor_db += (db - self._floor_db) * 0.5     # вниз быстро
+                elif db - self._floor_db < 8.0:
+                    # Чуть выше пола — это фон, а не речь: пол подтягивается.
+                    self._floor_db += (db - self._floor_db) * 0.05
+                self._floor_db = min(-25.0, max(-95.0, self._floor_db))
+                self._peak_db = max(db, self._peak_db - 0.35)          # пик затухает
+                self._peak_db = min(-3.0, max(self._floor_db + 6.0, self._peak_db))
+                span = max(12.0, self._peak_db - self._floor_db)
+                raw = min(1.0, max(0.0, (db - self._floor_db) / span))
                 prev = self._level
-                # Атака быстрая, спад медленный.
-                self._level = prev + (raw - prev) * (0.6 if raw > prev else 0.12)
+                # Атака быстрая, спад тоже заметный: иначе индикатор залипает
+                # на максимуме между слогами и полоски выглядят ровной стеной.
+                self._level = prev + (raw - prev) * (0.8 if raw > prev else 0.35)
 
     def stop(self, tail_ms: int = 150) -> Clip:
         with self._lock:
@@ -210,6 +237,25 @@ def rms_db(x: np.ndarray) -> float:
     if not len(x):
         return -120.0
     return round(float(20 * np.log10(np.sqrt(np.mean(x.astype(np.float64) ** 2)) + 1e-9)), 1)
+
+
+def describe_error(exc: BaseException) -> str:
+    """Человеческое объяснение отказа микрофона вместо текста PortAudio.
+
+    Пользователю важен следующий шаг: выключить другое приложение, разрешить
+    доступ в Windows или выбрать другой вход. Текст ошибки библиотеки этого
+    не говорит, поэтому раскладываем частые отказы на несколько фраз.
+    """
+    text = f"{type(exc).__name__}: {exc}".lower()
+    if "invalid device" in text or "no default input" in text or "device not found" in text:
+        return "Микрофон не найден — выберите другой вход в настройках"
+    if "unavailable" in text or "busy" in text or "in use" in text or "occupied" in text:
+        return "Микрофон занят другим приложением — закройте мессенджер или браузер с созвоном"
+    if "permission" in text or "access" in text or "unanticipated host error" in text:
+        return "Windows закрыл доступ к микрофону — Параметры → Конфиденциальность → Микрофон"
+    if "sample rate" in text or "channels" in text or "invalid number" in text:
+        return "Микрофон не поддерживает нужный формат записи — выберите другой вход"
+    return "Не удалось открыть микрофон — проверьте, что он подключён"
 
 
 def save_wav(path: str | Path, samples: np.ndarray, sr: int) -> Path:

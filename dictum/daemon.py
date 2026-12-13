@@ -563,6 +563,10 @@ class DictationDaemon:
                 on_phase(f"Записываю {seconds:.0f} секунды…")
                 try:
                     recorder.start()
+                except Exception as e:  # noqa: BLE001 - причина важна пользователю
+                    LOG.warning("проверка микрофона: не открылся: %s", e)
+                    return stopped(audio.describe_error(e))
+                try:
                     started = time.monotonic()
                     while time.monotonic() - started < seconds:
                         if cancel is not None and cancel.is_set():

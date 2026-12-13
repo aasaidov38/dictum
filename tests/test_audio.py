@@ -103,3 +103,18 @@ def test_list_input_devices_returns_entries_or_empty():
     assert isinstance(devices, list)
     for dev in devices:
         assert {"index", "name", "rate", "channels"} <= set(dev)
+
+def test_describe_error_names_the_next_step():
+    import pytest as _pytest
+    from dictum.audio import describe_error
+
+    busy = describe_error(OSError("Error opening InputStream: Device unavailable [-9985]"))
+    assert "занят" in busy.lower()
+    missing = describe_error(ValueError("Invalid device: -1"))
+    assert "не найден" in missing.lower()
+    denied = describe_error(OSError("Unanticipated host error"))
+    assert "доступ" in denied.lower() or "конфиденциальность" in denied.lower()
+    generic = describe_error(RuntimeError("что-то пошло не так"))
+    assert "не удалось открыть микрофон" in generic.lower()
+    for text in (busy, missing, denied, generic):
+        assert "error" not in text.lower()

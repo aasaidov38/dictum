@@ -4,6 +4,7 @@ import ctypes
 import math
 import time
 import tkinter as tk
+from collections import deque
 from ctypes import wintypes
 
 from .dpi import scale_factor
@@ -45,6 +46,13 @@ SIZES = {
 DEFAULT_SIZE = "compact"
 BADGE_MARGIN = 15  # отступ плашки от правого края
 
+# Полоски показывают историю уровня: 20 полосок по 30 мс — примерно полсекунды.
+# Раньше высота каждой полоски считалась от синусоиды и не зависела от сигнала:
+# при тишине полоски «дышали» сами по себе, а при речи не попадали в голос.
+TRACE_DECAY = 0.999    # затухание плавающего пика за кадр (~20 с до половины)
+TRACE_GAMMA = 0.85    # нижние уровни выше: тихая речь тоже видна
+TRACE_FLOOR = 0.02     # ниже этого — сигнала нет, полоски стоят минимальными
+
 
 def _work_area():
     rect = wintypes.RECT()
@@ -77,6 +85,41 @@ def _make_passive(window):
                          | no_activate | transparent | tool_window | layered)
     if not previous and ctypes.get_last_error():
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+class LevelTrace:
+    """История уровня микрофона для полосок виджета.
+
+    Значения приходят уже нормированными в 0..1 (это делает Recorder по
+    реальному RMS). Здесь — только лента: новые справа, старые уезжают влево,
+    а общая высота считается от плавающего пика, иначе тихая гарнитура
+    рисует полоски в четверть высоты и кажется, что микрофон молчит.
+    """
+
+    def __init__(self, length: int) -> None:
+        self.length = max(1, int(length))
+        self.values: deque[float] = deque([0.0] * self.length, maxlen=self.length)
+        self.peak = 0.0
+
+    def push(self, value: float) -> None:
+        v = 0.0 if value is None else float(value)
+        v = min(1.0, max(0.0, v))
+        self.values.append(v)
+        self.peak = max(v, self.peak * TRACE_DECAY)
+
+    def clear(self) -> None:
+        self.values = deque([0.0] * self.length, maxlen=self.length)
+        self.peak = 0.0
+
+    def heights(self, full: float, minimum: float) -> list[float]:
+        """Высоты полосок: минимум в тишине, полная высота на пике речи."""
+        cap = max(self.peak, TRACE_FLOOR)
+        out: list[float] = []
+        for value in self.values:
+            share = min(1.0, value / cap)
+            grown = minimum + (full - minimum) * (share ** TRACE_GAMMA)
+            out.append(grown)
+        return out
 
 
 class Overlay:
@@ -113,6 +156,7 @@ class Overlay:
         self.dot = self.canvas.create_oval(0, 0, 0, 0, width=0)
         self.bars = [self.canvas.create_rectangle(0, 0, 0, 0, width=0)
                      for _ in range(spec["bars"])]
+        self.trace = LevelTrace(spec["bars"])
         self.timer = self.canvas.create_text(self._px(spec["timer_x"]), self.mid, anchor="w",
                                              fill=TEXT, font=("Consolas", -timer_font))
         self.label = self.canvas.create_text(self.label_x, self.mid, anchor="w",
@@ -170,6 +214,7 @@ class Overlay:
             self.started = now
             self.elapsed = 0
             self.level = self.target = 0.0
+            self.trace.clear()
         self.state, self.detail, self.changed = state, detail or "", now
         if state == "idle":
             self.latched = False
@@ -204,10 +249,12 @@ class Overlay:
         self.canvas.coords(self.dot, self.dot_x - pulse, mid - pulse,
                            self.dot_x + pulse, mid + pulse)
         self.canvas.itemconfigure(self.dot, fill=self.accent)
+        if listening:
+            self.trace.push(self.level)
+        heights = self.trace.heights(self.bar_height, self.bar_min)
         for i, bar in enumerate(self.bars):
             x = self.bar_from + i * self.bar_step
-            height = self.bar_min + self.bar_height * self.level * (
-                0.35 + 0.65 * abs(math.sin(i * 0.42 + phase * 5)))
+            height = heights[i] if i < len(heights) else self.bar_min
             self.canvas.coords(bar, x, mid - height / 2, x + self.bar_width, mid + height / 2)
             self.canvas.itemconfigure(bar, fill=self.accent if listening else "#35373f")
         self.canvas.itemconfigure(self.timer, text=f"{elapsed//60:02d}:{elapsed%60:02d}")

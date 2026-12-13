@@ -263,3 +263,15 @@ def test_dialog_passes_device_and_close_cancels(d):  # noqa: ANN001
         assert done.wait(2)
     finally:
         root.destroy()
+
+def test_mic_test_explains_rejected_device(d, monkeypatch):  # noqa: ANN001
+    """Отказ PortAudio превращается в понятную фразу, а не в текст библиотеки."""
+    class BusyRecorder(FakeRecorder):
+        def start(self) -> None:
+            raise OSError("Error opening InputStream: Device unavailable [-9985]")
+
+    monkeypatch.setattr(audio, "Recorder", BusyRecorder)
+    report = d._run_mic_test(_noop, _noop, device=1)
+    assert report.verdict == "error"
+    assert "занят" in report.error.lower()
+    assert "OSError" not in report.error
