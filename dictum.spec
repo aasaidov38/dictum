@@ -24,7 +24,15 @@ hidden += ["transformers", "transformers.models.bert", "transformers.models.auto
            "huggingface_hub", "safetensors",
            "antlr4", "tqdm", "regex", "yaml"]
 excludes = ["pytest", "matplotlib", "IPython", "notebook", "pandas", "scipy.tests", "tkinter.test",
-            "pydoc_data", "pip", "onnx", "tensorboard"]
+            "pydoc_data", "pip", "onnx", "tensorboard",
+            # Всё это нужно для обучения и torch.compile, а не для распознавания:
+            # в архиве exe они занимали десятки мегабайт.
+            "_pytest", "_pytest.*",
+            "torch.testing", "torch.testing.*", "torch.utils.benchmark", "torch.utils.benchmark.*",
+            "torch._inductor", "torch._inductor.*", "torch._functorch", "torch._functorch.*",
+            "torch.distributed", "torch.distributed.*", "torch.multiprocessing", "torch.mp",
+            "sympy", "sympy.*", "networkx", "networkx.*", "pygments", "pygments.*", "mpmath",
+            "mpmath.*", "IL", "torchinfo", "torchvision", "torchtext", "torchgen"]
 # unittest вырезать нельзя: его импортирует gigaam, без него движок отваливается
 # и сборка silently работает только на whisper.
 
@@ -47,7 +55,13 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     excludes=excludes,
-    noarchive=False,
+    # Без PYZ: весь Python-код раскладывается рядом с _internal отдельными
+    # .pyc. Раньше он лежал сжатым архивом внутри exe, и тот весил 69 МБ —
+    # хотя никакого смысла в этом нет, потому что папка рядом и так есть.
+    # Проверка на эталонных WAV гоняется в CI на том же артефакте.
+    noarchive=True,
+    # optimizer уровень 1: выкидывает assert, но сохраняет докстроки.
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 
