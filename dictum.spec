@@ -34,7 +34,11 @@ excludes = ["pytest", "matplotlib", "IPython", "notebook", "pandas", "scipy.test
             # sympy, mpmath и networkx вырезать нельзя: их через torch подтягивает
             # transformers при импорте BertForTokenClassification — без sympy
             # пунктуация в собранном приложении не загружается (поймано на 0.2.3).
-            "pygments", "pygments.*", "IL", "torchinfo", "torchvision", "torchtext"]
+            "pygments", "pygments.*", "IL", "torchinfo", "torchvision", "torchtext",
+            # kernels в сборке не нужен: transformers им подменяет слои BERT, а
+            # PyInstaller не кладёт данные пакета — загрузка падает с «Cannot load
+            # dependency data». Без kernels transformers идёт обычным путём PyTorch.
+            "kernels", "kernels.*"]
 # torchgen вырезать нельзя: его импортирует gigaam, без него основной движок
 # в сборке недоступен и приложение молча уходит на whisper (проверено на 0.2.3).
 # unittest вырезать нельзя: его импортирует gigaam, без него движок отваливается

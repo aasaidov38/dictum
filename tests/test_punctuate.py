@@ -227,6 +227,17 @@ def test_very_long_single_token_does_not_crash(stub):
     assert len(out.split()) == 3
 
 
+def test_kernels_are_off_for_every_transformers_version():
+    """В сборке transformers не должен уходить в kernels: данных пакета там нет.
+
+    До 5.27 включение читалось из USE_KERNELS, с 5.27 — из USE_HUB_KERNELS
+    (по умолчанию включено). Одна переменная из двух — и пунктуация в
+    собранном приложении молча пропадает.
+    """
+    assert os.environ.get("USE_KERNELS") == "0"
+    assert os.environ.get("USE_HUB_KERNELS") == "0"
+
+
 # --- живая модель (необязательно) -----------------------------------------------
 
 @pytest.mark.skipif(os.environ.get("DICTUM_TEST_REAL_PUNCT") != "1", reason="нужны веса модели в кэше")

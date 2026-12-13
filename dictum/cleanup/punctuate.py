@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 import threading
 import time
@@ -30,13 +29,8 @@ from dataclasses import dataclass
 from ..stt import EngineError
 from .router import looks_punctuated
 
-# transformers 5.x умеет пропускать слои через пакет kernels, и в собранном
-# приложении он падает: PyInstaller не кладёт данные этого пакета, а в
-# упаковке 0.2.1 его не было вовсе — загрузка заканчивалась
-# «Cannot load dependency data, is `kernels` correctly installed?».
-# Обычный путь PyTorch для BERT работает всегда, поэтому просим его явно.
-# Переменная должна стоять до импорта transformers — он читает её при старте.
-os.environ.setdefault("USE_KERNELS", "0")
+# Путь через kernels отключён в dictum/__init__.py: там переменные ставятся
+# раньше любого импорта transformers. Сама загрузка модели — ниже.
 
 LOG = logging.getLogger("dictum.punctuate")
 
