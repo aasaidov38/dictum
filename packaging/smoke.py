@@ -169,7 +169,11 @@ def main(argv: list[str] | None = None) -> int:
             # отработать. Молчаливый откат модели в 0.2.2 проходил проверку:
             # текст распознавался, а запятые терялись без единой ошибки.
             if engine == "gigaam" and "пунктуация не применена" in text:
-                problems.append(f"{wav.name} [gigaam]: пакет собрался без модели пунктуации")
+                reason = next(
+                    (ln.strip() for ln in text.splitlines() if "пунктуация не применена" in ln),
+                    "причина не указана",
+                )
+                problems.append(f"{wav.name} [gigaam]: без модели пунктуации — {reason[:400]}")
                 rows[-1] = (wav.name, engine, ms, "БЕЗ ПУНКТУАЦИИ")
             if args.compare and args.baseline is not None and engine == "auto":
                 ref = args.baseline / f"{wav.stem}.baseline.txt"

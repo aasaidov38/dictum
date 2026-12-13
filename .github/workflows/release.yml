@@ -72,6 +72,16 @@ jobs:
         shell: pwsh
         run: ./.venv/Scripts/python.exe packaging/smoke.py --exe dist/dictum/dictum.exe --out .dev/smoke --engines gigaam,whisper
 
+      # При сбое расшифровки не теряются: по ним видно настоящую причину
+      # отказа модели пунктуации, а не только строку сводки.
+      - name: Дымовые расшифровки при сбое
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-output
+          path: .dev/smoke
+          retention-days: 3
+
       # --- Подпись кода ---------------------------------------------------
       # Шаги включаются, когда заданы переменные репозитория SignPath:
       #   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
