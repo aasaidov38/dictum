@@ -30,14 +30,18 @@ REQUIRED = (
     "AMD NVIDIA Qualcomm ASUS Acer Lenovo Dell Logitech Razer Kingston Seagate MikroTik "
     "Microsoft Adobe Autodesk Unity Salesforce IBM Oracle Siemens Philips Xerox Tesla SpaceX Meta "
     "Photoshop InDesign Lightroom AutoCAD GIMP Inkscape Audacity SketchUp Blender Sketch Canva "
-    "Gemini Copilot Midjourney Llama Mistral Perplexity Grok Whisper LangChain Ollama GigaAM"
+    "Gemini Copilot Midjourney Llama Mistral Perplexity Grok Whisper LangChain Ollama GigaAM "
+    "Codex Cursor Windsurf Cline Aider Continue Tabnine Replit Zed Neovim Vim Emacs Linear "
+    "Qwen Kimi GLM OpenRouter Phind Runway ElevenLabs Suno Udio DALL-E"
 ).split() + ["VS Code", "Visual Studio", "IntelliJ IDEA", "Sublime Text", "Google Cloud",
              "Hugging Face", "Node.js", "Inno Setup", "Stack Overflow", "Yandex Cloud",
              "VK Видео", "VK Музыка", "Google Docs", "Google Sheets", "Google Drive",
              "Google Meet", "OneDrive", "Apple Music", "Stable Diffusion", "After Effects",
              "Adobe Illustrator", "Premiere Pro", "Active Directory", "Argo CD", "Spring Boot",
              "Epic Games", "Battle.net", "TP-Link", "Unreal Engine", "DaVinci Resolve",
-             "Docker Compose", "CI/CD", ".NET", "ASP.NET", "Next.js", "CI/CD"]
+             "Docker Compose", "CI/CD", ".NET", "ASP.NET", "Next.js", "Claude Code",
+             "GitHub Copilot", "LM Studio", "NotebookLM", "HuggingChat", "Amazon Q",
+             "Docker Desktop"]
 
 
 @pytest.mark.parametrize("src, expected", [
@@ -216,7 +220,7 @@ def test_known_terms():
 # Термины без вариантов: русское написание совпадает с обычным словом, поэтому
 # замена не делается — термин остаётся подсказкой распознавателю.
 HINT_ONLY = {"Ozon", "Odnoklassniki", "Дзен", "Signal", "Blender", "Sketch", "Canva",
-             "Meta", "QIWI", "Obsidian"}
+             "Meta", "QIWI", "Obsidian", "Codex", "Cursor", "Windsurf", "DALL-E"}
 
 
 def test_glossary_integrity():
