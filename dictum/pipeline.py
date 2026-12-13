@@ -114,7 +114,36 @@ def _finish(text: str, cfg: dict) -> str:
             text, _changed = structure_mod.structure(text)
         except Exception:  # noqa: BLE001 - структура не должна ломать вставку
             pass
+    text = _expand_snippets(text, cfg)
     return text
+
+
+def _expand_snippets(text: str, cfg: dict) -> str:
+    """Сниппеты — последний слой: их текст не трогают ни правила, ни структура.
+
+    Буфер обмена читаем только если какой-то сниппет его использует: иначе
+    каждый вызов дёргал бы Win32 без нужды.
+    """
+    cleanup = cfg.get("cleanup", {})
+    raw = cleanup.get("snippets") or {}
+    if not raw or not text:
+        return text
+    try:
+        from .cleanup import snippets as snippets_mod
+
+        variables = snippets_mod.build_variables(name=str(cleanup.get("name") or ""))
+        if any("{{clipboard" in str(value).lower() for value in raw.values()):
+            try:
+                from . import insert
+
+                variables["clipboard"] = (insert.get_clipboard_text() or "")[
+                    : snippets_mod.MAX_CLIPBOARD
+                ]
+            except Exception:  # noqa: BLE001 - без буфера сниппет просто пустой
+                pass
+        return snippets_mod.expand(text, raw, variables)
+    except Exception:  # noqa: BLE001 - сниппеты не должны ломать вставку
+        return text
 
 
 def _fix_terms(text: str, cfg: dict) -> str:
@@ -277,5 +306,4 @@ def _safe_rules(raw: str, rules_text: str, res: Result) -> str:
         res.notes.append(f"правила отбракованы ({check.reason}) — отдан сырой текст")
         return raw
     return rules_text
-
 
