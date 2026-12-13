@@ -41,9 +41,9 @@ site/
 ```
 /opt/caddy/sites/dictum/
   index.html  style.css  img/
-  download/Dictum-0.3.0-setup.exe          210 МБ
+  download/Dictum-0.3.0-setup.exe          215 МБ
   download/Dictum-0.3.0-setup.exe.sha256
-  download/Dictum-0.3.0-portable.zip       255 МБ
+  download/Dictum-0.3.0-portable.zip       262 МБ
   download/Dictum-0.3.0-portable.zip.sha256
   download/SHA256SUMS.txt
 ```
@@ -58,7 +58,7 @@ site/
 GitHub — от получаса до часа.
 
 У GitHub есть жёсткий предел: **2 ГиБ на файл релиза**. Установщик 0.3.0 весит
-210 МБ, архив весов — 1,68 ГиБ (1 809 066 535 байт): оба помещаются с запасом.
+215 МБ, архив весов — 1,68 ГиБ (1 809 066 535 байт): оба помещаются с запасом.
 Веса лежат на нашем сервере в `/opt/caddy/sites/dictum/models/v1/` и дублируются
 GitHub-релизом `models-v1`; приложение берёт их оттуда при первом запуске.
 Git LFS для сборок не годится: на бесплатном тарифе это 2 ГБ хранилища и 2 ГБ
