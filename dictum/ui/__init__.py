@@ -35,6 +35,9 @@ class UiActions:
     check_updates: Callable[..., object] | None = None
     install_update: Callable[..., object] | None = None
     restart_for_update: Callable[..., object] | None = None
+    # История: retry(entry_id, engine) -> {"text", "raw", "engine"} | {"error"}.
+    # None — пункт «История» в трее скрыт.
+    history_retry: Callable[..., dict] | None = None
 
 
 def _request_path():
@@ -54,7 +57,7 @@ class UiBridge:
         self.actions = actions if actions is not None else UiActions()
         self._events = Queue()
         self._stop_requested = Event()
-        self._root = self._overlay = self._settings = self._tray = None
+        self._root = self._overlay = self._settings = self._tray = self._history = None
         self._drain_job = None
         self._recording = self._latched = False
         self._tray_failed = False
@@ -96,13 +99,15 @@ class UiBridge:
                     self._tray.close()
                 if self._settings is not None:
                     self._settings.close()
+                if self._history is not None:
+                    self._history.close()
                 if self._overlay is not None:
                     self._overlay.close()
             finally:
                 if self._drain_job is not None:
                     root.after_cancel(self._drain_job)
                 root.destroy()
-                self._root = self._overlay = self._settings = self._tray = None
+                self._root = self._overlay = self._settings = self._tray = self._history = None
                 self._drain_job = None
 
     def _drain(self):
@@ -183,7 +188,8 @@ class UiBridge:
                 from .tray import Tray
 
                 self._tray = Tray(self.post, self.actions.run_mic_test is not None, self._recording,
-                                  can_update=self.actions.check_updates is not None)
+                                  can_update=self.actions.check_updates is not None,
+                                  can_history=self.actions.history_retry is not None)
         elif self._tray is not None:
             self._tray.close()
             self._tray = None
@@ -266,9 +272,36 @@ class UiBridge:
     def _settings_closed(self):
         self._settings = None
 
+    def _open_history(self):
+        """История диктовок — отдельным окном, без настроек."""
+        if self._history is not None:
+            try:
+                self._history.window.deiconify()
+                self._history.window.lift()
+                return
+            except tk.TclError:
+                self._history = None
+        from .history import HistoryDialog
+
+        self._history = HistoryDialog(
+            self._root, self._theme(), self.actions.history_retry,
+            on_close=self._history_closed, cfg=self.cfg,
+        )
+
+    def _history_closed(self):
+        self._history = None
+
+    def _theme(self):
+        """Тема для окон, открываемых без настроек."""
+        from . import theme as T
+
+        return T.Theme(self._root)
+
     def _tray_command(self, command):
         if command == "settings":
             self._open_settings()
+        elif command == "history":
+            self._open_history()
         elif command == "test_mic" and self.actions.run_mic_test is not None:
             self._open_settings(mic_test=True)
         elif command == "updates" and self.actions.check_updates is not None:

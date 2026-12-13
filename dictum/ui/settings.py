@@ -75,6 +75,7 @@ class Settings:
         self.held = []
         self.pending = None
         self._mic_test = None
+        self._words_dialog = None
         self.window = window = tk.Toplevel(root)
         window.withdraw()
         self.theme = theme = T.Theme(window)
@@ -236,6 +237,12 @@ class Settings:
         box = card("Текст")
         self.text_flags = {}
         cleanup_cfg = cfg.get("cleanup", {})
+        # Словарь и сниппеты правятся в отдельном окне и попадают в конфиг
+        # только по кнопке «Сохранить», как и остальные настройки.
+        self._words_cleanup = {
+            key: deepcopy(cleanup_cfg.get(key) or ({} if key != "terms" else []))
+            for key in ("terms", "fixes", "snippets")
+        }
         for key, label, explanation in (
             ("glossary", "Английские названия по-своему",
              "гитхаб → GitHub, докер → Docker, жира → Jira, нжинкс → Nginx"),
@@ -253,6 +260,14 @@ class Settings:
             line.bind("<Button-1>", lambda e, s=switch: s.toggle())
             theme.label(box, explanation, muted=True, wraplength=inner_w).pack(
                 fill="x", pady=(0, p(8)))
+
+        words_row = tk.Frame(box, bg=T.CARD)
+        words_row.pack(fill="x", pady=(p(2), p(8)))
+        T.Button(words_row, theme, "Словарь и сниппеты…", self.open_words,
+                 outline=True, bg=T.CARD).pack(side="left")
+        self.words_count = theme.label(words_row, "", muted=True)
+        self.words_count.pack(side="left", padx=(p(10), 0))
+        self._update_words_count()
 
         # --- Обновления ---
         self._upd_card = None
@@ -489,6 +504,9 @@ class Settings:
         cleanup = cfg.setdefault("cleanup", {})
         for key, var in self.text_flags.items():
             cleanup[key] = bool(var.get())
+        for key in ("terms", "fixes", "snippets"):
+            value = self._words_cleanup.get(key)
+            cleanup[key] = deepcopy(value if value is not None else ({} if key != "terms" else []))
         self.actions.on_save(cfg)
         self.close()
 
@@ -530,6 +548,34 @@ class Settings:
 
     def _mic_test_closed(self):
         self._mic_test = None
+
+    # --- словарь и сниппеты ------------------------------------------------
+
+    def open_words(self):
+        """Открыть окно словаря. Одно окно на настройки."""
+        if self._words_dialog is not None:
+            try:
+                self._words_dialog.window.deiconify()
+                self._words_dialog.window.lift()
+                return
+            except tk.TclError:
+                self._words_dialog = None
+        from .words import WordsDialog
+
+        self._words_dialog = WordsDialog(self.window, self.theme, self._words_cleanup,
+                                         on_close=self._words_closed)
+
+    def _words_closed(self):
+        self._words_dialog = None
+        self._update_words_count()
+
+    def _update_words_count(self):
+        terms = self._words_cleanup.get("terms") or []
+        fixes = self._words_cleanup.get("fixes") or {}
+        snippets = self._words_cleanup.get("snippets") or {}
+        self.words_count.configure(
+            text=f"{len(terms)} названий · {len(fixes)} замен · {len(snippets)} сниппетов"
+        )
 
     # --- обновления -------------------------------------------------------
 

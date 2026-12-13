@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import ctypes
 import gc
 import logging
@@ -114,6 +115,14 @@ class DictationDaemon:
         self.cfg = cfg if cfg is not None else cfg_mod.load()
         self.dry = dry
         self.engine = build_engine(self.cfg)
+        # История диктовок: в сухом прогоне её не трогаем, чтобы проверки не
+        # мусорили в рабочей папке пользователя.
+        self.history = None
+        history_cfg = self.cfg.get("history", {}) or {}
+        if not dry and history_cfg.get("enabled", True):
+            from .history import open_history
+
+            self.history = open_history(keep=int(history_cfg.get("keep", 100)))
         # Поколение движка растёт при каждой смене модели. Фоновый прогрев
         # запоминает своё и тихо уходит, если оно устарело; восстановление после
         # сбоя не перезаписывает чужой, более новый движок.
@@ -346,6 +355,7 @@ class DictationDaemon:
                 check_updates=self.check_updates,
                 install_update=self.install_update,
                 restart_for_update=self.restart_for_update,
+                history_retry=self.retry_history if self.history is not None else None,
             )
             return UiBridge(self.cfg, actions)
         except Exception:  # noqa: BLE001
@@ -816,7 +826,7 @@ class DictationDaemon:
             self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
             return res.text
 
-        self._deliver(res.text, hwnd, tr, res, audio_ms, total)
+        self._deliver(res.text, hwnd, tr, res, audio_ms, total, clip=clip, title=title)
         return res.text
 
     def _transcribe(self, samples):  # noqa: ANN001, ANN202
@@ -858,12 +868,15 @@ class DictationDaemon:
         unload_engine(old)
         return new
 
-    def _deliver(self, text: str, hwnd: int | None, tr, res, audio_ms: int, total: float) -> None:  # noqa: ANN001
+    def _deliver(self, text: str, hwnd: int | None, tr, res, audio_ms: int, total: float,  # noqa: ANN001
+                 *, clip: audio.Clip | None = None, title: str = "") -> None:
         ui = self.cfg.get("ui", {})
         hwnd_now, _ = insert.foreground_window()
         if hwnd is not None and hwnd_now != hwnd:
             # Окно сменилось, пока шла обработка: вставлять вслепую нельзя.
             insert.set_clipboard_text(text)
+            self._remember(clip, tr, text, inserted=False, audio_ms=audio_ms,
+                           total=total, title=title)
             LOG.warning("окно сменилось, текст в буфере обмена")
             self._beep("error")
             self._emit({"type": "state", "value": "error", "detail": "окно сменилось"})
@@ -882,10 +895,65 @@ class DictationDaemon:
         LOG.debug("готовое: %s", text)
         if not ok:
             insert.set_clipboard_text(text)
+            self._remember(clip, tr, text, inserted=False, audio_ms=audio_ms,
+                           total=total, title=title)
             self._beep("error")
             self._emit({"type": "state", "value": "error", "detail": "не вставлено, текст в буфере"})
             return
+        self._remember(clip, tr, text, inserted=True, audio_ms=audio_ms,
+                       total=total, title=title)
         self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
+
+    def _remember(self, clip, tr, text: str, *, inserted: bool, audio_ms: int,  # noqa: ANN001
+                  total: float, title: str = "") -> None:
+        """Кладёт диктовку в историю. Ошибка истории не должна ломать вставку."""
+        if self.history is None:
+            return
+        try:
+            self.history.add(
+                raw=tr.text,
+                text=text,
+                app=title,
+                engine=getattr(tr, "engine", "") or getattr(self.engine, "name", ""),
+                audio_ms=audio_ms,
+                total_ms=total,
+                inserted=inserted,
+                samples=clip.samples if clip is not None else None,
+                sample_rate=clip.sample_rate if clip is not None else audio.TARGET_SR,
+            )
+        except Exception as e:  # noqa: BLE001 - журнал важнее истории
+            LOG.warning("история не записана: %s", e)
+
+    def retry_history(self, entry_id: str, engine_name: str | None = None) -> dict:
+        """Распознаёт сохранённую запись заново, другим движком.
+
+        Возвращает {'text', 'raw', 'engine'} или {'error': причина}. Модель
+        создаётся отдельно и выгружается сразу: история не должна подменять
+        основной движок демона.
+        """
+        if self.history is None:
+            return {"error": "история выключена"}
+        wav = self.history.audio(entry_id)
+        entry = self.history.get(entry_id)
+        if entry is None or wav is None:
+            return {"error": "запись истории не найдена"}
+        cfg = copy.deepcopy(self.cfg)
+        if engine_name in ("gigaam", "whisper"):
+            cfg.setdefault("stt", {})["engine"] = engine_name
+        engine = build_engine(cfg)
+        try:
+            samples, sr = audio.load_wav(wav)
+            prepared = audio.for_asr(audio.Clip(samples=samples, sample_rate=sr))
+            tr = engine.transcribe(prepared, audio.TARGET_SR)
+            if not tr.text.strip():
+                return {"error": "речь не распознана"}
+            res = pipeline.process(tr.text, self.cfg, app=entry.get("app") or None)
+            return {"text": res.text, "raw": tr.text, "engine": tr.engine}
+        except Exception as e:  # noqa: BLE001 - пользователю нужна причина, а не трейс
+            LOG.warning("повтор из истории не удался: %s", e)
+            return {"error": f"{type(e).__name__}: {e}"}
+        finally:
+            unload_engine(engine)
 
 
 # --- отдельные режимы для проверки ---------------------------------------
