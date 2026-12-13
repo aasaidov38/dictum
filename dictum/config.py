@@ -123,7 +123,7 @@ DEFAULT_CONFIG: dict = {
         "gigaam": {"model": "v2_ctc"},
     },
     "ui": {
-        "hotkey": "ctrl_r",
+        "hotkey": "alt_r",
         "hotkey_backend": "poll",
         "mode": "auto",  # auto — держать ИЛИ двойное нажатие; hold — только держать; toggle — нажал/нажал
         "tap_ms": 350,  # короче — одиночный тап, а не удержание
@@ -286,4 +286,3 @@ def chain(cfg: dict, purpose: str = "cleanup") -> list[Profile]:
         if prof and prof.model:
             out.append(prof)
     return out
-

@@ -70,7 +70,7 @@ class Settings:
         from ..config import input_device
 
         self.cfg, self.actions, self.on_close = cfg, actions, on_close
-        self.hotkey = cfg["ui"].get("hotkey") or "ctrl_r"
+        self.hotkey = cfg["ui"].get("hotkey") or "alt_r"
         self.capturing = False
         self.held = []
         self.pending = None

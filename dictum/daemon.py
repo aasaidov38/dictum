@@ -270,7 +270,7 @@ class DictationDaemon:
     def _build_hotkey(self) -> tuple[HotkeySpec, HotkeyListener | HotkeyPoller]:
         cfg_ui = self.cfg.get("ui", {})
         spec = HotkeySpec.parse(
-            cfg_ui.get("hotkey") or "ctrl_r",
+            cfg_ui.get("hotkey") or "alt_r",
             mode=cfg_ui.get("mode", "auto"),
             max_hold_s=float(cfg_ui.get("max_hold_s", 120)),
             tap_ms=int(cfg_ui.get("tap_ms", 350)),
