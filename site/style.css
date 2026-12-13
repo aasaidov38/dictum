@@ -176,6 +176,66 @@ footer .row { display: flex; justify-content: space-between; gap: var(--step-24)
 footer a { color: var(--ink); }
 footer .mono { display: block; margin-bottom: var(--step-8); }
 
+/* --- карточки возможностей --- */
+
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--step-24); margin-top: var(--step-32); }
+.card { border: 1px solid var(--line); padding: var(--step-24); display: flex; flex-direction: column; gap: var(--step-8); }
+.card h3 { margin: 0; font-size: 20px; line-height: 26px; }
+.card p { margin: 0; font-size: 15px; line-height: 22px; max-width: none; }
+.badge { align-self: flex-start; font-family: var(--font-mono); font-size: 11px; line-height: 14px; letter-spacing: 0.09em; text-transform: uppercase; border: 1px solid var(--line); padding: 2px 6px; color: var(--muted); }
+.badge.now { border-color: var(--accent); color: var(--accent); }
+
+/* --- сценарии --- */
+
+.uses { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--step-32); margin-top: var(--step-32); }
+.uses article { border-top: 1px solid var(--line); padding-top: var(--step-16); }
+.uses h3 { margin: 0 0 var(--step-8); font-size: 22px; line-height: 28px; }
+.uses p { margin: 0; font-size: 15px; line-height: 22px; max-width: none; }
+
+/* --- преимущества в три колонки --- */
+
+.points { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--step-24); margin-top: var(--step-32); }
+.points article { border-top: 1px solid var(--line); padding-top: var(--step-12); }
+.points h3 { margin: 0 0 var(--step-8); font-size: 20px; line-height: 26px; }
+.points p { margin: 0; font-size: 15px; line-height: 22px; max-width: none; }
+
+/* --- план на главной --- */
+
+.plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--step-24); margin-top: var(--step-32); }
+.plan article { border: 1px solid var(--line); padding: var(--step-24); }
+.plan .ver { font-family: var(--font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.09em; color: var(--accent); }
+.plan h3 { margin: var(--step-8) 0; font-size: 20px; line-height: 26px; }
+.plan ul { margin: 0; padding-left: 16px; font-size: 15px; line-height: 22px; }
+.plan li { margin-bottom: 6px; }
+
+/* --- дорожная карта --- */
+
+.timeline { margin-top: var(--step-32); border-left: 1px solid var(--line); padding-left: var(--step-32); display: flex; flex-direction: column; gap: var(--step-48); }
+.timeline article { position: relative; }
+.timeline article::before { content: ""; position: absolute; left: calc(-1 * var(--step-32) - 4px); top: 8px; width: 7px; height: 7px; background: var(--paper); border: 1px solid var(--ink); border-radius: 50%; }
+.timeline article.now::before { background: var(--accent); border-color: var(--accent); }
+.timeline .ver { font-family: var(--font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.09em; color: var(--muted); }
+.timeline h2 { margin: var(--step-4) 0 var(--step-12); font-size: 28px; line-height: 34px; }
+.timeline ul { margin: 0 0 var(--step-12); padding-left: 18px; }
+.timeline li { margin-bottom: var(--step-8); }
+
+.compare td:first-child { font-weight: 500; }
+.note-box { border: 1px solid var(--line); padding: var(--step-24); margin-top: var(--step-32); }
+.note-box .mono { margin-bottom: var(--step-8); }
+
+/* --- история версий --- */
+
+.releases { margin-top: var(--step-32); }
+.release { display: grid; grid-template-columns: 150px 1fr; gap: var(--step-32); border-top: 1px solid var(--line); padding: var(--step-32) 0; }
+.release:last-child { border-bottom: 1px solid var(--line); }
+.release .side { display: flex; flex-direction: column; gap: var(--step-8); }
+.release .ver { font-family: var(--font-mono); font-size: 15px; line-height: 20px; font-weight: 500; letter-spacing: 0.04em; }
+.release .date { font-family: var(--font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.release h2 { font-size: 24px; line-height: 30px; margin: 0 0 var(--step-12); }
+.release ul { margin: 0 0 var(--step-12); padding-left: 18px; }
+.release li { margin-bottom: 6px; }
+.release .links { font-family: var(--font-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); display: flex; gap: var(--step-16); flex-wrap: wrap; }
+
 /* --- адаптив --- */
 
 @media (max-width: 900px) {
@@ -187,6 +247,9 @@ footer .mono { display: block; margin-bottom: var(--step-8); }
   .shots { grid-template-columns: 1fr; }
   .downloads { grid-template-columns: 1fr; }
   .cols { grid-template-columns: 1fr; gap: var(--step-32); }
+  .cards, .points, .plan { grid-template-columns: 1fr; }
+  .uses { grid-template-columns: 1fr; gap: var(--step-24); }
+  .release { grid-template-columns: 1fr; gap: var(--step-12); }
 }
 
 @media (max-width: 560px) {

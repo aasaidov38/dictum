@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>История версий — Dictum</title>
+<meta name="description" content="Как развивался Dictum: от первого выпуска 0.1.0 до 0.2.3 и планов 0.3.0. Что менялось в каждой версии.">
+<meta property="og:title" content="История версий — Dictum">
+<meta property="og:description" content="От 0.1.0 до 0.3.0: что менялось в каждой версии диктовки Dictum.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dictum.saidov.dev/changelog.html">
+<meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
+<link rel="icon" href="img/dictum-256.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="img/dictum-256.png" alt="" width="28" height="28"><span>Dictum</span></a>
+    <nav class="top">
+      <a href="index.html#how">Как работает</a>
+      <a href="index.html#install">Установка</a>
+      <a href="glossary.html">Словарь</a>
+      <a href="changelog.html">Изменения</a>
+      <a href="roadmap.html">План</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="first">
+    <div class="wrap">
+      <p class="mono">[ история версий ]</p>
+      <h1>Как развивался Dictum</h1>
+      <p class="lead">От первого выпуска 0.1.0 до планов 0.3.0. Подробные списки изменений — в описаниях релизов на GitHub, здесь — главное.</p>
+
+      <div class="releases">
+        <article class="release">
+          <div class="side"><span class="ver">0.3.0</span><span class="date">в разработке</span></div>
+          <div>
+            <h2>Словарь, сниппеты, история и лёгкий установщик</h2>
+            <ul>
+              <li>Редактор словаря в настройках: свои названия и замены, массовая вставка списком.</li>
+              <li>Сниппеты: «мой адрес» превращается в полный текст, с датой, временем и буфером обмена.</li>
+              <li>История диктовок: копировать, вставить заново, удалить, повторить другим движком.</li>
+              <li>Установщик около 0,2 ГБ вместо 1,9 ГБ: веса скачиваются один раз при первом запуске.</li>
+              <li>Офлайн-архив весов для машин без интернета.</li>
+            </ul>
+            <div class="links"><a href="roadmap.html">План развития</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.2.3</span><span class="date">13 декабря 2026</span></div>
+          <div>
+            <h2>Виджет показывает настоящий сигнал, пунктуация в сборке</h2>
+            <ul>
+              <li>Полоски виджета — лента реального сигнала микрофона, а не синусоида: в тишине стоят минимальными.</li>
+              <li>Уровень микрофона нормируется по шумовому полу и пику речи: тихая гарнитура видна, громкая не упирается в потолок.</li>
+              <li>Понятные причины отказа микрофона вместо текста PortAudio.</li>
+              <li>Правый Alt по умолчанию вместо правого Ctrl — не занят переключением языка.</li>
+              <li>Пунктуация снова грузится в собранном приложении: отключён путь через kernels и вырезан лишний пакет.</li>
+              <li>Исполняемый файл похудел с 69,5 МБ до 0,35 МБ: код больше не лежит вторым архивом внутри exe.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.3">Релиз</a><a href="https://github.com/aasaidov38/dictum/blob/main/docs/CHANGES-0.2.3.md">Подробно</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.2.2</span><span class="date">12 декабря 2026</span></div>
+          <div>
+            <h2>Настройки помещаются на экран целиком</h2>
+            <ul>
+              <li>Окно настроек ужимается и прокручивается на маленьких экранах и при крупном масштабе — кнопки остаются на виду.</li>
+              <li>Дымовая проверка ждёт запуск до 300 секунд и показывает, на чём зависла.</li>
+              <li>Выкладка файлов через сервер: страница и архивы обновляются быстрее.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.2">Релиз</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.2.1</span><span class="date">12 декабря 2026</span></div>
+          <div>
+            <h2>Текстовый слой: имена и обычные слова не подменяются</h2>
+            <ul>
+              <li>Словарь терминов больше не трогает обычные русские слова и имена.</li>
+              <li>Список из перечисления не теряет знаки препинания и последний хвост фразы.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.1">Релиз</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.2.0</span><span class="date">12 декабря 2026</span></div>
+          <div>
+            <h2>Обновления, проверка микрофона, словарь и списки</h2>
+            <ul>
+              <li>Проверка новой версии и обновление по компонентам: приложение, библиотеки и модели качаются отдельно, веса не перекачиваются.</li>
+              <li>Проверка микрофона: выбранное устройство, защита от горячей клавиши, настоящая выгрузка движков.</li>
+              <li>Выбор модели распознавания, словарь терминов, перечисление в один абзац превращается в список.</li>
+              <li>Страница релиза с политикой подписи и зеркалом GitHub.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.0">Релиз</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.1.1</span><span class="date">29 ноября 2026</span></div>
+          <div>
+            <h2>Первый публичный релиз с файлами</h2>
+            <ul>
+              <li>Исходный код открыт: лицензия MIT и политика подписи кода.</li>
+              <li>Ресурс версии в exe — чтобы подпись в будущем привязывалась к продукту.</li>
+              <li>Сборка релиза в CI: веса из сети, лицензии в пакете, проверка обоими движками.</li>
+              <li>Два файла: установщик и портативный архив.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.1.1">Релиз</a></div>
+          </div>
+        </article>
+
+        <article class="release">
+          <div class="side"><span class="ver">0.1.0</span><span class="date">29 ноября 2026</span></div>
+          <div>
+            <h2>Первичный выпуск</h2>
+            <ul>
+              <li>Локальная диктовка: GigaAM и запасной faster-whisper, пунктуация, вставка в активное окно.</li>
+              <li>Значок в трее, виджет с уровнем микрофона, установщик и сайт.</li>
+              <li>Уборка пакета: один exe и отдельная папка с библиотеками.</li>
+              <li>Тег без файлов: первый публичный выпуск с установщиком — 0.1.1.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.1.0">Тег</a></div>
+          </div>
+        </article>
+      </div>
+
+      <p class="hero-note">Все релизы и контрольные суммы — на <a href="https://github.com/aasaidov38/dictum/releases">GitHub</a>. Планы на будущее — в <a href="roadmap.html">дорожной карте</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <div>
+        <span class="mono">[ dictum · диктовка ]</span>
+        <span>Александр Саидов, 2026</span>
+      </div>
+      <div>
+        <a href="index.html">Главная</a> ·
+        <a href="glossary.html">Словарь</a> ·
+        <a href="roadmap.html">План</a> ·
+        <a href="https://github.com/aasaidov38/dictum">github</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -68,7 +68,7 @@ def write_site(path: Path) -> None:
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -80,6 +80,8 @@ def write_site(path: Path) -> None:
       <a href="index.html#install">Установка</a>
       <a href="index.html#faq">Вопросы</a>
       <a href="glossary.html">Словарь</a>
+      <a href="changelog.html">Изменения</a>
+      <a href="roadmap.html">План</a>
     </nav>
   </div>
 </header>
@@ -113,6 +115,8 @@ def write_site(path: Path) -> None:
       </div>
       <div>
         <a href="index.html">Главная</a> ·
+        <a href="changelog.html">История версий</a> ·
+        <a href="roadmap.html">План развития</a> ·
         <a href="https://github.com/aasaidov38/dictum">github</a> ·
         <a href="https://t.me/bez_ruchnoy_raboty">@bez_ruchnoy_raboty</a>
       </div>

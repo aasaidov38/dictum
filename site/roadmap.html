@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>План развития — Dictum</title>
+<meta name="description" content="Что выходит в Dictum 0.3.0, 0.3.1 и 0.4.0: словарь, сниппеты, история диктовок, лёгкий установщик, перевод, голосовая правка выделенного.">
+<meta property="og:title" content="План развития — Dictum">
+<meta property="og:description" content="0.3.0 — словарь, сниппеты, история, лёгкий установщик. 0.3.1 — перевод и стиль. 0.4.0 — голосовая правка выделенного.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dictum.saidov.dev/roadmap.html">
+<meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
+<link rel="icon" href="img/dictum-256.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="img/dictum-256.png" alt="" width="28" height="28"><span>Dictum</span></a>
+    <nav class="top">
+      <a href="index.html#how">Как работает</a>
+      <a href="index.html#install">Установка</a>
+      <a href="glossary.html">Словарь</a>
+      <a href="changelog.html">Изменения</a>
+      <a href="roadmap.html">План</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="first">
+    <div class="wrap">
+      <p class="mono">[ план развития ]</p>
+      <h1>Что дальше</h1>
+      <p class="lead">Порядок работ по версиям. Даты не обещаем: сначала функция, потом выпуск. Каждая версия выходит, когда её проверяют на живых записях и на собранном приложении.</p>
+
+      <div class="timeline">
+        <article class="now">
+          <span class="ver">0.3.0 · в разработке</span>
+          <h2>Словарь, сниппеты, история и лёгкий установщик</h2>
+          <ul>
+            <li><b>Редактор словаря в настройках.</b> Свои названия и замены «как слышится → как писать»: список, массовая вставка, счётчики. Раньше — только через <span class="num">dictum.exe fix</span> и <span class="num">config.json</span>.</li>
+            <li><b>Сниппеты.</b> «Мой адрес» → полный текст с подъездом. Переменные <span class="num">{{date}}</span>, <span class="num">{{time}}</span>, <span class="num">{{clipboard}}</span>, <span class="num">{{name}}</span>.</li>
+            <li><b>История диктовок с повтором.</b> Последние расшифровки: копировать, вставить заново, удалить, повторить другим движком.</li>
+            <li><b>Лёгкий установщик.</b> Около 0,2 ГБ вместо 1,9 ГБ: веса качаются один раз при первом запуске с нашего сервера, зеркало — GitHub.</li>
+            <li><b>Офлайн-архив весов</b> отдельным файлом — для установки без интернета.</li>
+          </ul>
+        </article>
+
+        <article>
+          <span class="ver">0.3.1 · план</span>
+          <h2>Перевод, стиль и голосовые команды</h2>
+          <ul>
+            <li><b>Перевод диктовки.</b> Говорите по-русски — вставляется на другом языке, через уже подключённые ключи.</li>
+            <li><b>Стиль по приложению.</b> Личные сообщения, рабочие, почта, терминал — по имени процесса активного окна.</li>
+            <li><b>Голосовые команды.</b> «С новой строки», «новый абзац», «удали последнее слово».</li>
+            <li><b>Мелочи.</b> Тёплый микрофон после простоя, сохранение последней записи, подсказка при несовпадении языка движка.</li>
+          </ul>
+        </article>
+
+        <article>
+          <span class="ver">0.4.0 · план</span>
+          <h2>Голосовая правка выделенного и устойчивость</h2>
+          <ul>
+            <li><b>Правка выделенного голосом.</b> Выделили абзац, сказали «сократи» — текст заменился; вопросы не затирают выделенное.</li>
+            <li><b>Восстановление микрофона.</b> USB/Bluetooth-гарнитура пропала на секунду — запись продолжается.</li>
+            <li><b>Откат GPU → CPU.</b> Когда появится GPU-сборка: тихий переход на процессор с понятной причиной.</li>
+            <li><b>Коды ошибок вставки.</b> «Текст остался в буфере» с кнопкой «повторить» вместо общей ошибки.</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="note-box">
+        <p class="mono">[ что уже вышло ]</p>
+        <p>Текущая версия — 0.2.3: виджет показывает настоящий уровень микрофона, понятные причины отказа микрофона, правый Alt по умолчанию, пунктуация в собранном приложении и исполняемый файл 0,35 МБ вместо 69,5 МБ.</p>
+        <p><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.2.3">Описание 0.2.3</a> · <a href="https://github.com/aasaidov38/dictum/releases">Все релизы</a> · <a href="https://github.com/aasaidov38/dictum/blob/main/docs/CHANGES-0.2.3.md">Полный список изменений</a></p>
+      </div>
+
+      <div class="note-box">
+        <p class="mono">[ дальше без номера ]</p>
+        <p>Живой предпросмотр слов во время диктовки — понадобится стриминговый движок, у GigaAM и faster-whisper его нет. Новые движки и языки — по мере появления локальных моделей.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <div>
+        <span class="mono">[ dictum · диктовка ]</span>
+        <span>Александр Саидов, 2026</span>
+      </div>
+      <div>
+        <a href="index.html">Главная</a> ·
+        <a href="changelog.html">История версий</a> ·
+        <a href="glossary.html">Словарь</a> ·
+        <a href="https://github.com/aasaidov38/dictum">github</a> ·
+        <a href="https://t.me/bez_ruchnoy_raboty">@bez_ruchnoy_raboty</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
