@@ -361,6 +361,57 @@ def cmd_fix(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_models(args: argparse.Namespace) -> int:
+    """Веса моделей: статус, скачивание и установка из архива."""
+    from . import models as models_mod
+    from . import update as update_mod
+
+    action = args.action
+    if action == "status":
+        if models_mod.has_models():
+            size = update_mod.human_bytes(models_mod.models_size())
+            _out(f"Модели на месте: {models_mod.installed_version() or 'набор без версии'}, {size}")
+            _out(f"Папка: {models_mod.data_dir()}")
+            return 0
+        _out("Моделей нет. Скачать: dictum.exe weights download")
+        return 1
+    if action == "install":
+        if not args.path:
+            _out("Укажите архив: dictum.exe weights install Dictum-models.zip")
+            return 2
+        try:
+            version = models_mod.install_from_archive(args.path)
+        except models_mod.ModelsError as e:
+            _out(str(e))
+            return 1
+        _out(f"Модели установлены: {version}")
+        return 0
+    # download
+    try:
+        manifest = models_mod.fetch_manifest(models_mod.manifest_url(cfg_mod.load()))
+    except models_mod.ModelsError as e:
+        _out(str(e))
+        return 1
+    _out(f"Набор {manifest.version}: {update_mod.human_bytes(manifest.bytes)}")
+    last = [-1]
+
+    def progress(done: int, total: int) -> None:
+        percent = int(done * 100 / total) if total else 0
+        if percent // 5 != last[0] // 5:
+            last[0] = percent
+            print(f"\r  скачано {percent}% из {update_mod.human_bytes(total)}", end="", flush=True)
+
+    try:
+        version = models_mod.download_and_install(manifest, on_progress=progress)
+    except models_mod.ModelsError as e:
+        _out("")
+        _out(str(e))
+        return 1
+    _out("")
+    _out(f"Модели установлены: {version}")
+    return 0
+
+
 def _log_warnings_to_console() -> None:
     """Предупреждения об откатах движка видны сразу, а не только в журнале."""
     import logging
@@ -609,6 +660,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("right", nargs="?", default=None, help="как писать правильно")
     p.add_argument("--remove", action="store_true", help="удалить замену")
     p.set_defaults(func=cmd_fix)
+
+    p = sub.add_parser("weights", help="веса распознавания: статус, скачивание, установка")
+    p.add_argument("action", nargs="?", choices=["status", "download", "install"],
+                   default="status")
+    p.add_argument("path", nargs="?", default=None, help="архив для install")
+    p.set_defaults(func=cmd_models)
 
     p = sub.add_parser("diagnose", help="проверить окружение по частям и показать причины сбоев")
     p.set_defaults(func=cmd_diagnose)

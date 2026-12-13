@@ -12,4 +12,4 @@ import os
 os.environ.setdefault("USE_KERNELS", "0")
 os.environ.setdefault("USE_HUB_KERNELS", "0")
 
-__version__ = "0.2.3"
+__version__ = "0.3.0"

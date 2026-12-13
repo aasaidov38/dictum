@@ -118,7 +118,8 @@ class _CheckedIcon(pystray.Icon):
 
 
 class Tray:
-    def __init__(self, post, can_test_mic, recording, can_update=False, can_history=False):
+    def __init__(self, post, can_test_mic, recording, can_update=False, can_history=False,
+                 can_models=False):
         _tolerate_message_filter_errors()
         self._lock = Lock()
         self._ready = self._closed = False
@@ -133,6 +134,7 @@ class Tray:
         menu = pystray.Menu(
             item("Настройки…", enqueue("settings"), default=True),
             item("История…", enqueue("history"), enabled=can_history),
+            item("Скачать модели…", enqueue("models"), enabled=can_models),
             item("Проверить микрофон", enqueue("test_mic"), enabled=can_test_mic),
             item("Проверить обновления", enqueue("updates"), enabled=can_update),
             item("Открыть журнал", enqueue("log")),

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Собирает переносимый пакет Dictum (PyInstaller, one-folder) в <OutDir>\dictum.
 .DESCRIPTION
@@ -23,6 +23,7 @@
 [CmdletBinding()]
 param(
     [switch]$NoZip,
+    [switch]$WithModels,
     [switch]$NoPrune,
     [switch]$Quantized,
     [string]$OutDir = '',
@@ -70,18 +71,23 @@ function Copy-HfStore([string]$Src, [string]$Dst) {
 $version = (Select-String -LiteralPath (Join-Path $root 'dictum\__init__.py') -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "Dictum $version, каталог сборки: $OutDir"
 
-# Проверим источники до долгой сборки.
+# Веса по умолчанию в сборку не входят: они качаются при первом запуске.
+# -WithModels собирает полный пакет для офлайн-проверки и офлайн-архива.
 $gigaSrc = Join-Path $ModelsDir 'gigaam'
 $whisperSrc = if ($Quantized) { Join-Path $env:APPDATA 'dictum\models-quantized\whisper' }
               else { Join-Path $ModelsDir 'whisper' }
 $punctSrc = Join-Path $HfHub $punctRepo
-if (-not (Test-Path -LiteralPath $whisperSrc)) {
-    if ($Quantized) { throw "Нет сжатого whisper: $whisperSrc (см. packaging\quantize.py)" }
-    throw "Нет весов whisper: $whisperSrc"
+if ($WithModels) {
+    if (-not (Test-Path -LiteralPath $whisperSrc)) {
+        if ($Quantized) { throw "Нет сжатого whisper: $whisperSrc (см. packaging\quantize.py)" }
+        throw "Нет весов whisper: $whisperSrc"
+    }
+    if (-not (Test-Path -LiteralPath $gigaSrc)) { throw "Нет весов GigaAM: $gigaSrc" }
+    if (-not (Test-Path -LiteralPath $punctSrc)) { throw "Нет кэша пунктуации: $punctSrc" }
+    Write-Host ("whisper: {0}{1}" -f $whisperSrc, $(if ($Quantized) { ' (int8)' } else { '' }))
+} else {
+    Write-Host 'Сборка без весов: установщик тонкий, модели скачиваются при первом запуске.'
 }
-if (-not (Test-Path -LiteralPath $gigaSrc)) { throw "Нет весов GigaAM: $gigaSrc" }
-if (-not (Test-Path -LiteralPath $punctSrc)) { throw "Нет кэша пунктуации: $punctSrc" }
-Write-Host ("whisper: {0}{1}" -f $whisperSrc, $(if ($Quantized) { ' (int8)' } else { '' }))
 
 # 1. PyInstaller
 $pkg = Join-Path $OutDir 'dictum'
@@ -115,22 +121,26 @@ if (-not $NoPrune) {
 # 2. Данные: модели, кэш, стартовый конфиг
 $data = Join-Path $pkg 'data'
 New-Item -ItemType Directory -Force -Path (Join-Path $data 'models') | Out-Null
-Write-Host 'Копирую веса whisper...'
-$whisperDst = Join-Path $data 'models\whisper'
-New-Item -ItemType Directory -Force -Path $whisperDst | Out-Null
-# В источнике бывает и плоская выкладка (config.json и model.bin рядом), и кэш
-# Hugging Face. Копируем и то и другое, но кэш — без blobs.
-Get-ChildItem -LiteralPath $whisperSrc -File | Copy-Item -Destination $whisperDst -Force
-$whisperRepo = Join-Path $whisperSrc 'models--Systran--faster-whisper-small'
-if (Test-Path -LiteralPath (Join-Path $whisperRepo 'snapshots')) {
-    Copy-HfStore $whisperRepo (Join-Path $whisperDst 'models--Systran--faster-whisper-small')
-} elseif (-not (Test-Path -LiteralPath (Join-Path $whisperDst 'model.bin'))) {
-    throw "В весах whisper нет ни model.bin, ни кэша Hugging Face: $whisperSrc"
+if ($WithModels) {
+    Write-Host 'Копирую веса whisper...'
+    $whisperDst = Join-Path $data 'models\whisper'
+    New-Item -ItemType Directory -Force -Path $whisperDst | Out-Null
+    # В источнике бывает и плоская выкладка (config.json и model.bin рядом), и кэш
+    # Hugging Face. Копируем и то и другое, но кэш — без blobs.
+    Get-ChildItem -LiteralPath $whisperSrc -File | Copy-Item -Destination $whisperDst -Force
+    $whisperRepo = Join-Path $whisperSrc 'models--Systran--faster-whisper-small'
+    if (Test-Path -LiteralPath (Join-Path $whisperRepo 'snapshots')) {
+        Copy-HfStore $whisperRepo (Join-Path $whisperDst 'models--Systran--faster-whisper-small')
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $whisperDst 'model.bin'))) {
+        throw "В весах whisper нет ни model.bin, ни кэша Hugging Face: $whisperSrc"
+    }
+    Write-Host 'Копирую веса GigaAM...'
+    Copy-Item -LiteralPath $gigaSrc -Destination (Join-Path $data 'models\gigaam') -Recurse -Force
+    Write-Host 'Копирую кэш пунктуации...'
+    Copy-HfStore $punctSrc (Join-Path (Join-Path $data 'hf\hub') $punctRepo)
+} else {
+    Write-Host 'Веса не копирую: их скачает приложение при первом запуске.'
 }
-Write-Host 'Копирую веса GigaAM...'
-Copy-Item -LiteralPath $gigaSrc -Destination (Join-Path $data 'models\gigaam') -Recurse -Force
-Write-Host 'Копирую кэш пунктуации...'
-Copy-HfStore $punctSrc (Join-Path (Join-Path $data 'hf\hub') $punctRepo)
 
 $cfg = [ordered]@{
     version   = 1

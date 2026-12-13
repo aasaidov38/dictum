@@ -38,6 +38,8 @@ class UiActions:
     # История: retry(entry_id, engine) -> {"text", "raw", "engine"} | {"error"}.
     # None — пункт «История» в трее скрыт.
     history_retry: Callable[..., dict] | None = None
+    # Веса скачались: демон может пересоздать движок и прогреть его.
+    models_ready: Callable[[], None] | None = None
 
 
 def _request_path():
@@ -58,6 +60,7 @@ class UiBridge:
         self._events = Queue()
         self._stop_requested = Event()
         self._root = self._overlay = self._settings = self._tray = self._history = None
+        self._models = None
         self._drain_job = None
         self._recording = self._latched = False
         self._tray_failed = False
@@ -84,7 +87,11 @@ class UiBridge:
         try:
             root.withdraw()
             self._apply_config(self.cfg)
-            if self._tray is None:
+            if not self._models_present():
+                # Первый запуск тонкого установщика: без весов диктовка не
+                # работает, поэтому сначала окно загрузки моделей.
+                self._open_models()
+            elif self._tray is None:
                 self._open_settings()
             elif not ui.get("welcomed"):
                 # Первый запуск: значок мог уехать под «^» в Windows 11, и тогда
@@ -101,6 +108,8 @@ class UiBridge:
                     self._settings.close()
                 if self._history is not None:
                     self._history.close()
+                if self._models is not None:
+                    self._models.close()
                 if self._overlay is not None:
                     self._overlay.close()
             finally:
@@ -108,6 +117,7 @@ class UiBridge:
                     root.after_cancel(self._drain_job)
                 root.destroy()
                 self._root = self._overlay = self._settings = self._tray = self._history = None
+                self._models = None
                 self._drain_job = None
 
     def _drain(self):
@@ -189,7 +199,8 @@ class UiBridge:
 
                 self._tray = Tray(self.post, self.actions.run_mic_test is not None, self._recording,
                                   can_update=self.actions.check_updates is not None,
-                                  can_history=self.actions.history_retry is not None)
+                                  can_history=self.actions.history_retry is not None,
+                                  can_models=not self._models_present())
         elif self._tray is not None:
             self._tray.close()
             self._tray = None
@@ -291,6 +302,33 @@ class UiBridge:
     def _history_closed(self):
         self._history = None
 
+    def _models_present(self) -> bool:
+        try:
+            from .. import models
+
+            return models.has_models()
+        except Exception:  # noqa: BLE001 - без проверки считаем, что веса есть
+            return True
+
+    def _open_models(self):
+        """Окно загрузки весов: первый запуск или пункт из трея."""
+        if self._models is not None:
+            try:
+                self._models.window.deiconify()
+                self._models.window.lift()
+                return
+            except tk.TclError:
+                self._models = None
+        from .models import ModelsDialog
+
+        self._models = ModelsDialog(
+            self._root, self._theme(), self.cfg,
+            on_close=self._models_closed, on_ready=self.actions.models_ready,
+        )
+
+    def _models_closed(self):
+        self._models = None
+
     def _theme(self):
         """Тема для окон, открываемых без настроек."""
         from . import theme as T
@@ -302,6 +340,8 @@ class UiBridge:
             self._open_settings()
         elif command == "history":
             self._open_history()
+        elif command == "models":
+            self._open_models()
         elif command == "test_mic" and self.actions.run_mic_test is not None:
             self._open_settings(mic_test=True)
         elif command == "updates" and self.actions.check_updates is not None:

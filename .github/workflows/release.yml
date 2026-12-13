@@ -66,22 +66,6 @@ jobs:
           if ($vi.ProductName -ne 'Dictum') { throw "ProductName: '$($vi.ProductName)'" }
           if ($vi.ProductVersion -ne $app) { throw "ProductVersion $($vi.ProductVersion) != $app" }
 
-      # Дымовая проверка собранного exe: 8 эталонных WAV, каждый должен дать
-      # осмысленный текст. Ловит сломанный пакет до того, как он станет релизом.
-      - name: Проверка пакета на эталонных WAV
-        shell: pwsh
-        run: ./.venv/Scripts/python.exe packaging/smoke.py --exe dist/dictum/dictum.exe --out .dev/smoke --engines gigaam,whisper
-
-      # При сбое расшифровки не теряются: по ним видно настоящую причину
-      # отказа модели пунктуации, а не только строку сводки.
-      - name: Дымовые расшифровки при сбое
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-output
-          path: .dev/smoke
-          retention-days: 3
-
       # --- Подпись кода ---------------------------------------------------
       # Шаги включаются, когда заданы переменные репозитория SignPath:
       #   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
@@ -175,6 +159,28 @@ jobs:
           }
           $lines | Set-Content dist/SHA256SUMS.txt -Encoding ascii
           Get-Content dist/SHA256SUMS.txt
+
+      # Дымовая проверка: веса в установщик не входят, поэтому кладём их рядом
+      # с exe уже после сборки установщика и zip. В релизные файлы они не попадают.
+      - name: Веса рядом с exe для проверки
+        shell: pwsh
+        run: ./packaging/stage-models.ps1 -Package dist/dictum
+
+      # 8 эталонных WAV, каждый должен дать осмысленный текст. Ловит сломанный
+      # пакет до того, как он станет релизом.
+      - name: Проверка пакета на эталонных WAV
+        shell: pwsh
+        run: ./.venv/Scripts/python.exe packaging/smoke.py --exe dist/dictum/dictum.exe --out .dev/smoke --engines gigaam,whisper
+
+      # При сбое расшифровки не теряются: по ним видно настоящую причину
+      # отказа модели пунктуации, а не только строку сводки.
+      - name: Дымовые расшифровки при сбое
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-output
+          path: .dev/smoke
+          retention-days: 3
 
       - name: Проверка подписи, если она есть
         if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}

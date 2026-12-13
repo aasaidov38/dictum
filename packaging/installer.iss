@@ -16,7 +16,7 @@
 ; Сборка: packaging\make-installer.ps1
 
 #define AppName "Dictum"
-#define AppVersion "0.2.3"
+#define AppVersion "0.3.0"
 #define AppPublisher "Александр Саидов"
 #define AppURL "https://dictum.saidov.dev"
 #define AppExe "dictum.exe"
@@ -74,7 +74,7 @@ russian.ShortcutReadme=Памятка
 russian.UninstallShortcut=Удалить {#AppName}
 russian.DataQuestion=Удалить настройки, журнал и модели распознавания?%n%nМодели занимают около 1,7 ГБ и нужны только этой программе. Если вы планируете поставить Dictum снова, оставьте их — тогда следующий запуск не будет ждать копирования.
 russian.DataKept=Настройки и модели оставлены в папке:%n%1
-russian.NeedSpace=Для установки нужно около 2,6 ГБ свободного места, а свободно %1.%n%nПродолжить всё равно?
+russian.NeedSpace=Для установки нужно около 0,5 ГБ свободного места, а свободно %1.%n%nПродолжить всё равно? Модели (около 1,7 ГБ) приложение скачает при первом запуске.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "Ярлыки:"; Flags: checkedonce
@@ -90,8 +90,9 @@ Source: "{#SourceDir}\README*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Пользовательские данные: не перезаписываются при обновлении и не удаляются молча.
 Source: "{#SourceDir}\data\config.json"; DestDir: "{app}\data"; Flags: onlyifdoesntexist uninsneveruninstall
-Source: "{#SourceDir}\data\models\*"; DestDir: "{app}\data\models"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs nocompression
-Source: "{#SourceDir}\data\hf\*"; DestDir: "{app}\data\hf"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs nocompression
+; Веса в установщик не входят: они лежат отдельным архивом и скачиваются
+; приложением при первом запуске (манифест models/v1). Офлайн-вариант — тот же
+; архив вручную, установка через «У меня есть архив».
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "Диктовка в фоне: правый Ctrl, говорите, отпустите"
@@ -129,7 +130,7 @@ var
 begin
   Result := True;
   Free := GetFreeGB(ExpandConstant('{localappdata}'));
-  if (Free > 0) and (Free < 2.6) then
+  if (Free > 0) and (Free < 0.6) then
   begin
     Text := FmtMessage(CustomMessage('NeedSpace'), [Format('%.1f ГБ', [Free])]);
     if MsgBox(Text, mbConfirmation, MB_YESNO) = IDNO then

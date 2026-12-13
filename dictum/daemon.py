@@ -204,7 +204,16 @@ class DictationDaemon:
             gen, engine = self._engine_gen, self.engine
             thread = threading.Thread(target=self._warmup, args=(gen, engine), daemon=True)
             self._warmup_thread = thread
-        thread.start()
+            thread.start()
+
+    def reload_models(self) -> None:
+        """Веса скачались из окна загрузки: новый движок видит их и греется."""
+        with self._engine_lock:
+            old = self.engine
+            self.engine = build_engine(self.cfg)
+            self._engine_gen += 1
+        unload_engine(old)
+        self.warmup()
 
     def _warmup(self, gen: int | None = None, engine=None) -> None:  # noqa: ANN001
         if gen is None:
@@ -356,6 +365,7 @@ class DictationDaemon:
                 install_update=self.install_update,
                 restart_for_update=self.restart_for_update,
                 history_retry=self.retry_history if self.history is not None else None,
+                models_ready=self.reload_models,
             )
             return UiBridge(self.cfg, actions)
         except Exception:  # noqa: BLE001
