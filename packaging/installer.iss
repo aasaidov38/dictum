@@ -16,7 +16,7 @@
 ; Сборка: packaging\make-installer.ps1
 
 #define AppName "Dictum"
-#define AppVersion "0.3.1"
+#define AppVersion "0.3.2"
 #define AppPublisher "Александр Саидов"
 #define AppURL "https://dictum.saidov.dev"
 #define AppExe "dictum.exe"
@@ -123,6 +123,22 @@ begin
     Result := FreeBytes / (1024.0 * 1024.0 * 1024.0);
 end;
 
+procedure MigrateLegacyConfig;
+var
+  Legacy, Target: String;
+begin
+  { До 0.3.0 настройки лежали в %APPDATA%\dictum\config.json, а установка
+    кладёт их рядом с программой. Без переноса обновившийся пользователь
+    получает чистые настройки: другая горячая клавиша, потерянные профили. }
+  Legacy := ExpandConstant('{userappdata}\dictum\config.json');
+  Target := ExpandConstant('{app}\data\config.json');
+  if FileExists(Legacy) and not FileExists(Target) then
+  begin
+    ForceDirectories(ExpandConstant('{app}\data'));
+    FileCopy(Legacy, Target, False);
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 var
   Free: Double;
@@ -136,6 +152,12 @@ begin
     if MsgBox(Text, mbConfirmation, MB_YESNO) = IDNO then
       Result := False;
   end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    MigrateLegacyConfig;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

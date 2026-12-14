@@ -36,6 +36,19 @@ class ModelsError(RuntimeError):
     pass
 
 
+def _manifest_files(raw) -> list[dict]:
+    """Поле files в манифесте необязательно и когда-то бывало числом.
+
+    Список путей нужен только для показа, качать по нему ничего не нужно.
+    Раньше сборщик писал сюда количество файлов числом, и разбор падал с
+    TypeError («int object is not iterable») — окно загрузки весов навсегда
+    оставалось на «Получаю манифест…». Понимаем оба варианта, мусор пропускаем.
+    """
+    if not isinstance(raw, list):
+        return []
+    return [f for f in raw if isinstance(f, dict) and f.get("path")]
+
+
 @dataclass
 class ModelsManifest:
     version: str
@@ -53,11 +66,14 @@ class ModelsManifest:
             urls = [str(data["url"])]
         version = str(data.get("version") or "").strip()
         sha = str(data.get("sha256") or "").lower().strip()
-        size = int(data.get("bytes") or 0)
+        try:
+            size = int(data.get("bytes") or 0)
+        except (TypeError, ValueError) as e:
+            raise ModelsError("в манифесте неверный размер архива") from e
         if not version or not sha or not size or not urls:
             raise ModelsError("в манифесте не хватает версии, размера, sha256 или адреса")
-        files = [f for f in (data.get("files") or []) if isinstance(f, dict) and f.get("path")]
-        return cls(version=version, bytes=size, sha256=sha, urls=urls, files=files)
+        return cls(version=version, bytes=size, sha256=sha, urls=urls,
+                   files=_manifest_files(data.get("files")))
 
 
 def manifest_url(cfg: dict | None = None) -> str:

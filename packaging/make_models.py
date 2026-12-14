@@ -67,7 +67,11 @@ def build(package: Path, version: str, out: Path) -> tuple[Path, Path]:
             f"{SERVER_BASE}/{version}/models-{version}.zip",
             f"{RELEASE_BASE}/models-{version}/models-{version}.zip",
         ],
-        "files": len(entries),
+        # Список, а не количество: приложение разбирает его как список, и на
+        # числе ломалось с TypeError («int object is not iterable»). Число
+        # файлов клиент по-прежнему терпит, но писать его незачем.
+        "files": [{"path": arcname, "bytes": source.stat().st_size}
+                  for source, arcname in entries],
     }
     manifest_path = out / f"models-{version}.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

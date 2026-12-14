@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>История версий — Dictum</title>
-<meta name="description" content="Как развивался Dictum: от первого выпуска 0.1.0 до 0.3.0. Что менялось в каждой версии.">
+<meta name="description" content="Как развивался Dictum: от первого выпуска 0.1.0 до 0.3.2. Что менялось в каждой версии.">
 <meta property="og:title" content="История версий — Dictum">
-<meta property="og:description" content="От 0.1.0 до 0.3.0: что менялось в каждой версии диктовки Dictum.">
+<meta property="og:description" content="От 0.1.0 до 0.3.2: что менялось в каждой версии диктовки Dictum.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://dictum.saidov.dev/changelog.html">
 <meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
@@ -36,9 +36,23 @@
     <div class="wrap">
       <p class="mono">[ история версий ]</p>
       <h1>Как развивался Dictum</h1>
-      <p class="lead">От первого выпуска 0.1.0 до 0.3.0. Подробные списки изменений — в описаниях релизов на GitHub, здесь — главное.</p>
+      <p class="lead">От первого выпуска 0.1.0 до 0.3.2. Подробные списки изменений — в описаниях релизов на GitHub, здесь — главное.</p>
 
       <div class="releases">
+        <article class="release">
+          <div class="side"><span class="ver">0.3.2</span><span class="date">14 декабря 2026</span></div>
+          <div>
+            <h2>Загрузка весов действительно начинается</h2>
+            <ul>
+              <li>Манифест весов приходил с числом файлов, а приложение ждало список: разбор падал, и окно «Нужны модели» навсегда замирало на «Получаю манифест…». Теперь понимаем оба вида, манифест на сервере исправлен.</li>
+              <li>Причина неудачной загрузки видна в окне и в журнале, кнопки снова активны — загрузку можно повторить.</li>
+              <li>Установщик переносит настройки из <span class="num">%APPDATA%\dictum</span>: переустановка поверх 0.2.x сохраняет горячую клавишу, профили и словарь.</li>
+              <li>Проверено на живой установке: веса 1,77 ГБ поставлены, приложение запускается без окна загрузки.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.3.2">Релиз</a><a href="https://github.com/aasaidov38/dictum/blob/main/docs/CHANGES-0.3.2.md">Подробно</a></div>
+          </div>
+        </article>
+
         <article class="release">
           <div class="side"><span class="ver">0.3.1</span><span class="date">14 декабря 2026</span></div>
           <div>

@@ -5,12 +5,15 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
 from .. import models, update
 from . import theme as T
+
+LOG = logging.getLogger("dictum.ui.models")
 
 
 class ModelsDialog:
@@ -122,10 +125,10 @@ class ModelsDialog:
                     cancel=self._cancel,
                 )
                 self._post(self._done)
-            except models.ModelsError as e:
-                self._post(lambda: self._failed(str(e)))
-            except Exception as e:  # noqa: BLE001 - окно не должно падать
-                self._post(lambda: self._failed(f"{type(e).__name__}: {e}"))
+            except models.ModelsError as err:
+                self._failed_later(str(err))
+            except Exception as err:  # noqa: BLE001 - окно не должно падать
+                self._failed_later(f"{type(err).__name__}: {err}")
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -143,10 +146,20 @@ class ModelsDialog:
             try:
                 version = models.install_from_archive(path)
                 self._post(lambda: self._done(version))
-            except Exception as e:  # noqa: BLE001
-                self._post(lambda: self._failed(f"{type(e).__name__}: {e}"))
+            except Exception as err:  # noqa: BLE001
+                self._failed_later(f"{type(err).__name__}: {err}")
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _failed_later(self, reason: str) -> None:
+        """Показать причину отказа, не замыкаясь на переменную из except.
+
+        Переменная из `except ... as err` удаляется сразу после блока, поэтому
+        `lambda: self._failed(str(err))` падала с NameError уже в главном
+        потоке: окно оставалось на «Получаю манифест…» с мёртвыми кнопками.
+        """
+        LOG.warning("веса не установлены: %s", reason)
+        self._post(lambda: self._failed(reason))
 
     def _post(self, fn):
         try:
