@@ -16,7 +16,7 @@
 ; Сборка: packaging\make-installer.ps1
 
 #define AppName "Dictum"
-#define AppVersion "0.3.2"
+#define AppVersion "0.3.3"
 #define AppPublisher "Александр Саидов"
 #define AppURL "https://dictum.saidov.dev"
 #define AppExe "dictum.exe"

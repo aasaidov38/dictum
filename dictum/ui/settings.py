@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import time
 import tkinter as tk
 from copy import deepcopy
 from tkinter import ttk
 
 from . import theme as T
-from .keys import MODIFIERS, capture_key, display_name
+from .keys import MODIFIERS, capture_key, display_name, is_altgr_pair
 
 LOG = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ class Settings:
         self.capturing = False
         self.held = []
         self.pending = None
+        self._last_press = 0.0
         self._mic_test = None
         self._words_dialog = None
         self.window = window = tk.Toplevel(root)
@@ -445,8 +447,16 @@ class Settings:
         key = capture_key(event, allow_alphanumeric=bool(self.held))
         if key is None or key in self.held or self.pending is not None:
             return "break"
+        now = time.monotonic()
+        gap_ms = (now - self._last_press) * 1000.0
+        self._last_press = now
         if key in MODIFIERS.values():
             if self.held:
+                if is_altgr_pair(self.held, key, gap_ms):
+                    # AltGr — это один правый Alt, а не Ctrl+Alt.
+                    self.held = ["alt_r"]
+                    self.pending = "alt_r"
+                    return "break"
                 self.pending = f"{self.held[0]}+{key}"
         else:
             self.pending = "+".join([*self.held, key])
@@ -478,6 +488,7 @@ class Settings:
             self.key_name.set(display_name(self.hotkey))
         self.pending = None
         self.held.clear()
+        self._last_press = 0.0
         self.change.set_enabled(True)
         self.hint.configure(text="")
         self.actions.on_capture(False)

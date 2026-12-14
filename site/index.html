@@ -40,7 +40,7 @@
     <h1>Наговариваете — получаете готовый текст</h1>
     <p class="lead">Dictum слушает правый Alt, распознаёт русскую речь на этом же компьютере и вставляет текст с запятыми и заглавными в любое окно. Звук никуда не отправляется.</p>
     <div class="hero-actions">
-      <a class="btn" href="/download/Dictum-0.3.2-setup.exe">Скачать установщик</a>
+      <a class="btn" href="/download/Dictum-0.3.3-setup.exe">Скачать установщик</a>
       <a class="btn ghost" href="#features">Что умеет</a>
     </div>
     <p class="hero-note">Windows 10 и 11, 64 бита. Установка без прав администратора, 2,4 ГБ на диске, интернет после установки не нужен.</p>
@@ -244,7 +244,7 @@
         </ul>
       </article>
       <article>
-        <span class="ver">0.3.2 · план</span>
+        <span class="ver">0.3.4 · план</span>
         <h3>Перевод и стиль</h3>
         <ul>
           <li>перевод диктовки на другой язык</li>
@@ -291,16 +291,16 @@
       <article>
         <h3>Установщик</h3>
         <p>Ярлык на рабочем столе и в меню «Пуск», запись в списке установленных программ, запуск при входе по желанию. Права администратора не нужны.</p>
-        <div class="file"><a class="btn" href="/download/Dictum-0.3.2-setup.exe">Скачать установщик</a><div class="meta"><span class="size">215 МБ · модели отдельно</span><a class="sum" href="/download/Dictum-0.3.2-setup.exe.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.3.2/Dictum-0.3.2-setup.exe">зеркало GitHub</a></div></div>
+        <div class="file"><a class="btn" href="/download/Dictum-0.3.3-setup.exe">Скачать установщик</a><div class="meta"><span class="size">215 МБ · модели отдельно</span><a class="sum" href="/download/Dictum-0.3.3-setup.exe.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.3.3/Dictum-0.3.3-setup.exe">зеркало GitHub</a></div></div>
       </article>
       <article>
         <h3>Портативная</h3>
         <p>Один архив: распаковать в любую папку и запустить <span class="num">dictum.exe</span>. Ничего не устанавливается и ничего не пишется в реестр — удобно с флешки.</p>
-        <div class="file"><a class="btn ghost" href="/download/Dictum-0.3.2-portable.zip">Скачать архив</a><div class="meta"><span class="size">262 МБ · модели отдельно</span><a class="sum" href="/download/Dictum-0.3.2-portable.zip.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.3.2/Dictum-0.3.2-portable.zip">зеркало GitHub</a></div></div>
+        <div class="file"><a class="btn ghost" href="/download/Dictum-0.3.3-portable.zip">Скачать архив</a><div class="meta"><span class="size">262 МБ · модели отдельно</span><a class="sum" href="/download/Dictum-0.3.3-portable.zip.sha256">sha256</a><a class="sum" href="https://github.com/aasaidov38/dictum/releases/download/v0.3.3/Dictum-0.3.3-portable.zip">зеркало GitHub</a></div></div>
       </article>
     </div>
     <p class="hero-note">Веса — отдельный архив на 1,7 ГБ: приложение скачает его один раз при первом запуске с нашего сервера (зеркало — GitHub Release). Для машин без интернета есть <a href="/models/v1/models-v1.zip">офлайн-архив весов</a> — его можно указать в окне загрузки.</p>
-    <p class="mono" style="margin-top: 24px;">Файлы этой версии, контрольные суммы и список изменений — <a href="https://github.com/aasaidov38/dictum/releases/tag/v0.3.2">github.com/aasaidov38/dictum/releases</a></p>
+    <p class="mono" style="margin-top: 24px;">Файлы этой версии, контрольные суммы и список изменений — <a href="https://github.com/aasaidov38/dictum/releases/tag/v0.3.3">github.com/aasaidov38/dictum/releases</a></p>
     <div class="hero-actions" style="margin-top: 32px;">
       <a class="btn ghost" href="#faq">Частые вопросы</a>
       <a class="btn ghost" href="glossary.html">Словарь терминов</a>
@@ -314,9 +314,9 @@
     <h2>Code signing policy</h2>
     <p>Сборки Dictum подписываются бесплатной подписью кода для открытых проектов: <b>free code signing provided by SignPath.io, certificate by SignPath Foundation</b>. Ключ подписи хранится на HSM у SignPath и не лежит ни в репозитории, ни у автора, поэтому подпись подтверждает не личность автора, а происхождение файла: он собран на GitHub Actions из исходников <a href="https://github.com/aasaidov38/dictum">aasaidov38/dictum</a> по тегу релиза.</p>
     <ul>
-      <li><b>Сейчас подписи нет.</b> Заявка в SignPath Foundation отправлена в ноябре 2026 года, решения пока нет: для исполняемых программ там проверяют репутацию проекта, а он выпущен недавно. Текущая сборка 0.3.2 не подписана, Windows покажет «Неизвестный издатель».</li>
-      <li><b>Что будет подписано:</b> <span class="num">dictum.exe</span> и установщик <span class="num">Dictum-0.3.2-setup.exe</span>. Портативный архив не подписывается, но внутри него лежит подписанный <span class="num">dictum.exe</span>.</li>
-      <li><b>Метаданные файла:</b> имя и версия продукта прописаны в самом exe (<span class="num">ProductName=Dictum</span>, <span class="num">ProductVersion=0.3.2</span>) и совпадают в каждой сборке — по ним подпись привязывается к конкретному продукту.</li>
+      <li><b>Сейчас подписи нет.</b> Заявка в SignPath Foundation отправлена в ноябре 2026 года, решения пока нет: для исполняемых программ там проверяют репутацию проекта, а он выпущен недавно. Текущая сборка 0.3.3 не подписана, Windows покажет «Неизвестный издатель».</li>
+      <li><b>Что будет подписано:</b> <span class="num">dictum.exe</span> и установщик <span class="num">Dictum-0.3.3-setup.exe</span>. Портативный архив не подписывается, но внутри него лежит подписанный <span class="num">dictum.exe</span>.</li>
+      <li><b>Метаданные файла:</b> имя и версия продукта прописаны в самом exe (<span class="num">ProductName=Dictum</span>, <span class="num">ProductVersion=0.3.3</span>) и совпадают в каждой сборке — по ним подпись привязывается к конкретному продукту.</li>
     </ul>
     <div class="cols">
       <div>
@@ -379,12 +379,12 @@
 
     <details>
       <summary>Я на 0.2.2 или 0.3.0 — почему не обновляется само</summary>
-      <p>В этих версиях сценарий установки обновления неверно читал список файлов и зависал: приложение закрывалось, а файлы не заменялись. Исправлено в 0.3.1, но старый сценарий лежит внутри установленной копии, и подменить его изнутри нельзя. Поэтому на 0.2.2 и 0.3.0 обновитесь один раз установщиком <a href="/download/Dictum-0.3.2-setup.exe">0.3.2</a>: настройки, история и модели сохранятся. Начиная с 0.3.1 автоматическое обновление работает.</p>
+      <p>В этих версиях сценарий установки обновления неверно читал список файлов и зависал: приложение закрывалось, а файлы не заменялись. Исправлено в 0.3.1, но старый сценарий лежит внутри установленной копии, и подменить его изнутри нельзя. Поэтому на 0.2.2 и 0.3.0 обновитесь один раз установщиком <a href="/download/Dictum-0.3.3-setup.exe">0.3.3</a>: настройки, история и модели сохранятся. Начиная с 0.3.1 автоматическое обновление работает.</p>
     </details>
 
     <details>
       <summary>Окно «Нужны модели» висит на «Получаю манифест…»</summary>
-      <p>Так было в 0.3.0 и 0.3.1: приложение ждало от манифеста список файлов, а получало их количество, и загрузка даже не начиналась. Исправлено в 0.3.2, манифест на сервере тоже обновлён — на 0.3.1 достаточно закрыть окно крестиком и открыть его заново из меню значка. Если не помогло, поставьте <a href="/download/Dictum-0.3.2-setup.exe">0.3.2</a> установщиком: настройки и профили сохранятся.</p>
+      <p>Так было в 0.3.0 и 0.3.1: приложение ждало от манифеста список файлов, а получало их количество, и загрузка даже не начиналась. Исправлено в 0.3.2, манифест на сервере тоже обновлён — на 0.3.1 достаточно закрыть окно крестиком и открыть его заново из меню значка. Если не помогло, поставьте <a href="/download/Dictum-0.3.3-setup.exe">0.3.3</a> установщиком: настройки и профили сохранятся.</p>
     </details>
 
     <details>

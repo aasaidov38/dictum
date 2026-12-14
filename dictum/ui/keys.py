@@ -23,9 +23,30 @@ LABELS = {
     "insert": "Insert", "pause": "Pause", "scroll_lock": "Scroll Lock",
 }
 
+# Сколько миллисекунд между «левой Ctrl» и «правым Alt», чтобы считать это
+# одним AltGr. Windows на многих раскладках присылает правый Alt именно так.
+ALTGR_GAP_MS = 80.0
+
 
 def display_name(spec):
     return " + ".join(LABELS.get(key, key.upper()) for key in spec.split("+"))
+
+
+def is_altgr_pair(held, key, gap_ms):
+    """Нажали правый Alt, а система прислала ещё и левую Ctrl.
+
+    Windows и клавиатурные драйверы часто отдают правый Alt как AltGr: сначала
+    KeyPress Control_L, через несколько миллисекунд Alt_R. Настоящее сочетание
+    Ctrl+Alt так быстро не нажимается, поэтому такую пару показываем как один
+    правый Alt — иначе в поле горячей клавиши появляется «Левый Ctrl + Правый
+    Alt» и назначить правый Alt невозможно.
+    """
+    return (
+        key == "alt_r"
+        and len(held) == 1
+        and held[0] == "ctrl_l"
+        and 0.0 <= gap_ms <= ALTGR_GAP_MS
+    )
 
 
 def capture_key(event, allow_alphanumeric=False):

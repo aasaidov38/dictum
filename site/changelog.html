@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>История версий — Dictum</title>
-<meta name="description" content="Как развивался Dictum: от первого выпуска 0.1.0 до 0.3.2. Что менялось в каждой версии.">
+<meta name="description" content="Как развивался Dictum: от первого выпуска 0.1.0 до 0.3.3. Что менялось в каждой версии.">
 <meta property="og:title" content="История версий — Dictum">
-<meta property="og:description" content="От 0.1.0 до 0.3.2: что менялось в каждой версии диктовки Dictum.">
+<meta property="og:description" content="От 0.1.0 до 0.3.3: что менялось в каждой версии диктовки Dictum.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://dictum.saidov.dev/changelog.html">
 <meta property="og:image" content="https://dictum.saidov.dev/img/dictum-256.png">
@@ -36,9 +36,22 @@
     <div class="wrap">
       <p class="mono">[ история версий ]</p>
       <h1>Как развивался Dictum</h1>
-      <p class="lead">От первого выпуска 0.1.0 до 0.3.2. Подробные списки изменений — в описаниях релизов на GitHub, здесь — главное.</p>
+      <p class="lead">От первого выпуска 0.1.0 до 0.3.3. Подробные списки изменений — в описаниях релизов на GitHub, здесь — главное.</p>
 
       <div class="releases">
+        <article class="release">
+          <div class="side"><span class="ver">0.3.3</span><span class="date">14 декабря 2026</span></div>
+          <div>
+            <h2>Правый Alt снова назначается</h2>
+            <ul>
+              <li>Windows на многих раскладках отдаёт правый Alt как AltGr: сначала левая Ctrl, потом Alt_R. Окно настроек показывало из этого «Левый Ctrl + Правый Alt» — теперь это один правый Alt.</li>
+              <li>Настоящее сочетание Ctrl+Alt, нажатое с паузой, сохраняется как раньше.</li>
+              <li>Если после переустановки оказалась правая Ctrl — это сохранённая настройка из старого config.json, а не новый дефолт: дефолт с 0.2.3 — правый Alt.</li>
+            </ul>
+            <div class="links"><a href="https://github.com/aasaidov38/dictum/releases/tag/v0.3.3">Релиз</a><a href="https://github.com/aasaidov38/dictum/blob/main/docs/CHANGES-0.3.3.md">Подробно</a></div>
+          </div>
+        </article>
+
         <article class="release">
           <div class="side"><span class="ver">0.3.2</span><span class="date">14 декабря 2026</span></div>
           <div>
