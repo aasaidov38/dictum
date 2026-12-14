@@ -6,7 +6,8 @@ import time
 from dataclasses import dataclass, field
 
 from . import config as cfg_mod
-from .cleanup import guard, postformat, prompt, punctuate, router, rules
+from . import languages
+from .cleanup import commands, guard, postformat, prompt, punctuate, router, rules
 from .cleanup import glossary
 from .providers import ChainResult, Profile, ProviderError, _request
 
@@ -26,6 +27,8 @@ class Result:
     punctuated: bool = False
     rules_ms: float = 0.0
     llm_ms: float = 0.0
+    action: str = ""  # "delete_previous" — удалить слово из прошлой вставки
+    commands: bool = False  # в расшифровке были голосовые команды
 
     @property
     def total_ms(self) -> float:
@@ -42,6 +45,7 @@ class Result:
             "guard_reason": self.guard_reason,
             "notes": self.notes,
             "punctuated": self.punctuated,
+            "action": self.action,
             "ms": {"punct": round(self.punct_ms, 1), "rules": round(self.rules_ms, 1), "llm": round(self.llm_ms, 1), "total": self.total_ms},
         }
 
@@ -90,6 +94,169 @@ def process(
     res.level = "rules"
     res.text = _finish(_safe_rules(work, rules_text, res), cfg)
     return res
+
+
+def translate_text(
+    raw: str,
+    cfg: dict | None = None,
+    *,
+    target: str = "en",
+    app: str | None = None,
+    style: str | None = None,
+    terms: list[str] | None = None,
+) -> Result:
+    """Переводит диктовку на другой язык через LLM-профили.
+
+    Без профиля (или без ключа/сети) вставляется исходный русский текст —
+    молча терять речь нельзя, пользователь должен увидеть, что перевод не
+    случился.
+    """
+    cfg = cfg if cfg is not None else cfg_mod.load()
+    raw = (raw or "").strip()
+    res = Result(raw=raw, text="")
+    if not raw:
+        return res
+    mode = str(cfg.get("cleanup", {}).get("punctuate", "auto"))
+    work = raw
+    pr = punctuate.apply(raw, mode)
+    if pr.applied:
+        work, res.punctuated, res.punct_ms = pr.text, True, pr.ms
+    if pr.note and mode != "off":
+        res.notes.append(pr.note)
+    t0 = time.perf_counter()
+    stats = rules.CleanStats()
+    rules_text = rules.clean(work, stats=stats)
+    res.rules_ms = (time.perf_counter() - t0) * 1000
+    res.notes.extend(stats.notes)
+
+    code = languages.normalize(target)
+    chain = cfg_mod.chain(cfg, "translate")
+    if not chain:
+        res.text = rules_text
+        res.level = "rules"
+        res.notes.append("перевод недоступен: нет LLM-профиля — вставлен исходный текст")
+        return res
+    system = prompt.SYSTEM_TRANSLATE
+    user = prompt.build_translate_user(
+        rules_text,
+        target=languages.prompt_name(code),
+        app=app,
+        style=style,
+        terms=terms or cfg.get("cleanup", {}).get("terms"),
+    )
+    t1 = time.perf_counter()
+    try:
+        chain_result = complete_chain(chain, system, user,
+                                      max_tokens=max(400, int(len(rules_text) * 1.1)))
+    finally:
+        res.llm_ms = (time.perf_counter() - t1) * 1000
+    res.attempts = chain_result.attempts
+    if not chain_result.ok:
+        res.text = rules_text
+        res.level = "rules"
+        res.notes.append("перевод недоступен — вставлен исходный текст")
+        return res
+    res.text = postformat.polish(chain_result.text)
+    res.provider_id = chain_result.provider_id
+    res.model = chain_result.model
+    res.level = "translate"
+    return res
+
+
+def process_utterance(
+    raw: str,
+    cfg: dict | None = None,
+    *,
+    use_llm: bool = True,
+    app: str | None = None,
+    terms: list[str] | None = None,
+    style: str | None = None,
+    screen_context: str | None = None,
+    translate: bool = False,
+    target: str = "en",
+) -> Result:
+    """Диктовка целиком: команды форматирования, перевод или обычная чистка.
+
+    Команды разбираются по сырой расшифровке, части между ними чистятся
+    отдельно и склеиваются нужными переводами строк.
+    """
+    cfg = cfg if cfg is not None else cfg_mod.load()
+    raw = (raw or "").strip()
+    if translate:
+        return translate_text(raw, cfg, target=target, app=app, style=style, terms=terms)
+    parsed = commands.split(raw)
+    if not parsed.has_commands:
+        return process(raw, cfg, use_llm=use_llm, app=app, terms=terms, style=style,
+                       screen_context=screen_context)
+
+    result = Result(raw=raw, text="")
+    base: Result | None = None
+    out: list[str] = []
+    buffer: list[str] = []
+    saw_text = False
+    delete_previous = False
+
+    def merge(one: Result) -> None:
+        nonlocal base
+        if base is None:
+            base = one
+            return
+        base.notes.extend(one.notes)
+        base.punctuated = base.punctuated or one.punctuated
+        base.punct_ms += one.punct_ms
+        base.rules_ms += one.rules_ms
+        base.llm_ms += one.llm_ms
+        base.attempts.extend(one.attempts)
+        if one.level != "rules" and base.level == "rules":
+            base.level, base.provider_id, base.model = one.level, one.provider_id, one.model
+
+    def flush() -> None:
+        nonlocal buffer, saw_text
+        text = " ".join(part.strip() for part in buffer if part.strip()).strip()
+        buffer = []
+        if not text:
+            return
+        saw_text = True
+        one = process(text, cfg, use_llm=use_llm, app=app, terms=terms, style=style,
+                      screen_context=screen_context)
+        merge(one)
+        if one.text:
+            out.append(one.text)
+
+    for token in parsed.tokens:
+        if token.kind == "text":
+            buffer.append(token.text)
+        elif token.kind in (commands.NEWLINE, commands.PARAGRAPH):
+            flush()
+            out.append("\n" if token.kind == commands.NEWLINE else "\n\n")
+        elif token.kind == commands.DELETE_WORD:
+            flush()
+            if not out:
+                if not saw_text:
+                    delete_previous = True
+                continue
+            stripped = commands.remove_last_word("".join(out))
+            out = [stripped] if stripped else []
+    flush()
+
+    text = _tidy_layout("".join(out))
+    if base is not None:
+        result = base
+        result.raw = raw
+    result.text = text
+    result.commands = True
+    if not text and delete_previous and not saw_text:
+        result.action = "delete_previous"
+    return result
+
+
+def _tidy_layout(text: str) -> str:
+    """Убирает пробелы вокруг переводов строк и лишние пустые строки."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n[ \t]+", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip(" \t")
 
 
 def _finish(text: str, cfg: dict) -> str:
@@ -306,4 +473,3 @@ def _safe_rules(raw: str, rules_text: str, res: Result) -> str:
         res.notes.append(f"правила отбракованы ({check.reason}) — отдан сырой текст")
         return raw
     return rules_text
-

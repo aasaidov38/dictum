@@ -15,6 +15,7 @@ import ctypes
 import gc
 import logging
 import queue
+import re
 import sys
 import threading
 import time
@@ -24,7 +25,7 @@ from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import audio, insert, mictest, pipeline, update
+from . import appstyle, audio, insert, languages, mictest, pipeline, update
 from . import config as cfg_mod
 from .hotkey import HotkeyListener, HotkeyPoller, HotkeySpec
 from .mictest import MIC_TEST_SECONDS, SAVED_DEVICE
@@ -42,11 +43,8 @@ MIC_TEST_WAIT_S = 1.5
 ENGINE_JOIN_TIMEOUT_S = 5.0
 # Как часто приложение само заглядывает за обновлением при старте.
 UPDATE_CHECK_EVERY_S = 24 * 3600
-
-APP_STYLES = {
-    "terminal": ("cmd", "powershell", "windows terminal", "терминал", "mintty", "conhost", "pty"),
-    "code": ("visual studio", "vscode", "pycharm", "intellij", "sublime", "notepad++", "cursor"),
-}
+# Сколько времени команда «удали последнее слово» помнит прошлую вставку.
+LAST_INSERT_TTL_S = 120.0
 
 
 # --- мелкие помощники -----------------------------------------------------
@@ -98,14 +96,20 @@ def setup_logging(verbose: bool = False) -> None:
         console.setLevel(logging.DEBUG if verbose else logging.WARNING)
 
 
-def style_for(cfg: dict, title: str) -> tuple[str, str]:
-    """Определяет профиль чистки по заголовку активного окна."""
-    low = (title or "").lower()
-    for name, keys in APP_STYLES.items():
-        if any(k in low for k in keys):
-            style = cfg.get("cleanup", {}).get("per_app", {}).get(name, {}).get("style", "")
-            return name, style
-    return "", ""
+def style_for(cfg: dict, title: str, process: str = "") -> tuple[str, str]:
+    """Профиль чистки по активному окну: процесс важнее заголовка."""
+    return appstyle.style_for(cfg, process, title)
+
+
+def _erase_count(content: str) -> int:
+    """Сколько Backspace'ов стереть последнее слово с хвостовыми пробелами."""
+    s = str(content or "")
+    stripped = s.rstrip(" \t\r\n")
+    trailing = len(s) - len(stripped)
+    m = re.search(r"\S+$", stripped)
+    if not m:
+        return 0
+    return trailing + (len(stripped) - m.start())
 
 
 # --- основная служба ------------------------------------------------------
@@ -134,13 +138,17 @@ class DictationDaemon:
             sample_rate=None,
             stream_idle_s=float(self.cfg.get("ui", {}).get("stream_idle_s", 30)),
         )
-        self.queue: queue.Queue[tuple[audio.Clip, int, str]] = queue.Queue(maxsize=3)
+        self.queue: queue.Queue[tuple[audio.Clip, int, str, bool]] = queue.Queue(maxsize=3)
         self._recording = False
         self._discard = False
         self._stop_ts = 0.0
         self._worker: threading.Thread | None = None
         self._hotkey: HotkeyListener | HotkeyPoller | None = None
+        self._translate_hotkey: HotkeyListener | HotkeyPoller | None = None
+        self._translate_spec: HotkeySpec | None = None
         self._hotkey_lock = threading.Lock()
+        self._rec_translate = False  # запись начата клавишей перевода
+        self._last_insert: dict | None = None  # для «удали последнее слово»
         self.ui = None  # UiBridge или None; сюда демон шлёт события через post()
         # Защита от горячей клавиши — счётчик, а не флаг: ею пользуются сразу
         # двое (назначение клавиши в окне и проверка микрофона), и завершение
@@ -306,17 +314,59 @@ class DictationDaemon:
             )
         return spec, hotkey
 
+    def _build_translate_hotkey(self, main_spec: HotkeySpec):
+        """Отдельная клавиша перевода; (None, None) — выключена или совпала с основной."""
+        tr = self.cfg.get("translate", {}) or {}
+        if not tr.get("enabled", False):
+            return None, None
+        text = str(tr.get("hotkey") or "").strip()
+        if not text:
+            LOG.warning("перевод включён, но клавиша не задана — перевод выключен")
+            return None, None
+        cfg_ui = self.cfg.get("ui", {})
+        try:
+            spec = HotkeySpec.parse(
+                text,
+                mode=cfg_ui.get("mode", "auto"),
+                max_hold_s=float(cfg_ui.get("max_hold_s", 120)),
+                tap_ms=int(cfg_ui.get("tap_ms", 350)),
+                double_tap_ms=int(cfg_ui.get("double_tap_ms", 450)),
+            )
+        except ValueError as e:
+            LOG.warning("клавиша перевода не разобрана (%s) — перевод выключен", e)
+            return None, None
+        if tuple(sorted(spec.keys)) == tuple(sorted(main_spec.keys)):
+            LOG.warning("клавиша перевода совпадает с основной — перевод выключен")
+            return None, None
+        on_start = lambda: self.on_start(translate=True)  # noqa: E731
+        if cfg_ui.get("hotkey_backend") == "hook":
+            hotkey = HotkeyListener(
+                spec, on_start, self.on_stop, self.on_cancel, on_latch=self.on_latch
+            )
+        else:
+            hotkey = HotkeyPoller(
+                spec, on_start, self.on_stop, self.on_cancel,
+                ignore=lambda: insert.is_inserting() or self._ui_capture,
+                on_latch=self.on_latch,
+            )
+        return spec, hotkey
+
     def reload_hotkey(self) -> None:
-        """Пересобирает горячую клавишу из self.cfg (после сохранения настроек)."""
+        """Пересобирает горячие клавиши из self.cfg (после сохранения настроек)."""
         with self._hotkey_lock:
-            old = self._hotkey
-            if old is not None:
-                old.stop()
+            for old in (self._hotkey, self._translate_hotkey):
+                if old is not None:
+                    old.stop()
             if self._recording:
                 self.on_cancel()
             spec, self._hotkey = self._build_hotkey()
             self._hotkey.start()
+            self._translate_spec, self._translate_hotkey = self._build_translate_hotkey(spec)
+            if self._translate_hotkey is not None:
+                self._translate_hotkey.start()
         LOG.info("клавиша применена: %s (%s)", "+".join(spec.keys), spec.mode)
+        if self._translate_spec is not None:
+            LOG.info("перевод по клавише: %s", "+".join(self._translate_spec.keys))
 
     def start(self) -> None:
         cfg_ui = self.cfg.get("ui", {})
@@ -325,6 +375,9 @@ class DictationDaemon:
         with self._hotkey_lock:
             spec, self._hotkey = self._build_hotkey()
             self._hotkey.start()
+            self._translate_spec, self._translate_hotkey = self._build_translate_hotkey(spec)
+            if self._translate_hotkey is not None:
+                self._translate_hotkey.start()
         threading.Thread(target=self._watchdog, daemon=True).start()
         self.warmup()
         LOG.info(
@@ -699,8 +752,9 @@ class DictationDaemon:
             self._level_stop_set()
             try:
                 with self._hotkey_lock:
-                    if self._hotkey:
-                        self._hotkey.stop()
+                    for hotkey in (self._hotkey, self._translate_hotkey):
+                        if hotkey:
+                            hotkey.stop()
             finally:
                 self.recorder.close()
         return 0
@@ -716,13 +770,13 @@ class DictationDaemon:
         while not stop.wait(0.04):
             self._emit({"type": "level", "value": float(self.recorder.level)})
 
-    def on_start(self) -> None:
+    def on_start(self, translate: bool = False) -> None:
         # Под замком записи: проверка защиты и открытие микрофона неделимы
         # относительно проверки микрофона, которая ставит защиту и отменяет запись.
         with self._rec_lock:
-            self._start_locked()
+            self._start_locked(translate)
 
-    def _start_locked(self) -> None:
+    def _start_locked(self, translate: bool = False) -> None:
         if self._recording:
             return
         # Идёт назначение клавиши или проверка микрофона: это не диктовка.
@@ -747,8 +801,13 @@ class DictationDaemon:
             return
         self._recording = True
         self._discard = False
+        self._rec_translate = translate
         self._beep("start")
-        self._emit({"type": "state", "value": "listening"})
+        detail = ""
+        if translate:
+            target = str((self.cfg.get("translate") or {}).get("target") or "en")
+            detail = f"Перевод → {languages.label(target)}"
+        self._emit({"type": "state", "value": "listening", "detail": detail})
         self._level_stop_set()
         stop = self._level_stop = threading.Event()
         threading.Thread(target=self._level_loop, args=(stop,), daemon=True).start()
@@ -761,6 +820,7 @@ class DictationDaemon:
         if not self._recording:
             return
         self._discard = True
+        self._rec_translate = False
         self._recording = False
         self._level_stop_set()
         clip = self.recorder.stop(tail_ms=0)
@@ -773,6 +833,8 @@ class DictationDaemon:
         if not self._recording:
             return
         hwnd, title = insert.foreground_window()
+        translate = self._rec_translate
+        self._rec_translate = False
         self._recording = False
         self._level_stop_set()
         self._emit({"type": "latch", "value": False})
@@ -792,7 +854,7 @@ class DictationDaemon:
             return
         self._beep("stop")
         try:
-            self.queue.put_nowait((clip, hwnd, title))
+            self.queue.put_nowait((clip, hwnd, title, translate))
         except queue.Full:
             LOG.warning("очередь переполнена — фрагмент выброшен")
             self._emit({"type": "state", "value": "error", "detail": "очередь переполнена"})
@@ -801,9 +863,9 @@ class DictationDaemon:
 
     def _work_loop(self) -> None:
         while True:
-            clip, hwnd, title = self.queue.get()
+            clip, hwnd, title, translate = self.queue.get()
             try:
-                self.process_clip(clip, title, hwnd=hwnd)
+                self.process_clip(clip, title, hwnd=hwnd, translate=translate)
             except Exception:  # noqa: BLE001
                 LOG.exception("сбой обработки")
                 self._beep("error")
@@ -811,7 +873,8 @@ class DictationDaemon:
             finally:
                 self.queue.task_done()
 
-    def process_clip(self, clip: audio.Clip, title: str = "", *, hwnd: int | None = None) -> str:
+    def process_clip(self, clip: audio.Clip, title: str = "", *, hwnd: int | None = None,
+                     translate: bool = False) -> str:
         t0 = time.perf_counter()
         self._emit({"type": "state", "value": "processing"})
         samples = audio.for_asr(clip)
@@ -827,15 +890,29 @@ class DictationDaemon:
             self._emit({"type": "state", "value": "error", "detail": "речь не распознана"})
             return ""
 
-        app, style = style_for(self.cfg, title)
-        res = pipeline.process(tr.text, self.cfg, app=app or None, style=style or None)
+        process_name = insert.process_name(hwnd) if hwnd else ""
+        app, style = style_for(self.cfg, title, process_name)
+        target = str((self.cfg.get("translate") or {}).get("target") or "en")
+        res = pipeline.process_utterance(
+            tr.text, self.cfg, app=app or None, style=style or None,
+            translate=translate, target=target,
+        )
         total = time.perf_counter() - t0
 
         if self.dry:
-            print(f"[{res.level}] {res.text}")
+            print(f"[{res.level}] {res.text}" if res.action != "delete_previous"
+                  else "[команда] удалить последнее слово")
             self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
             return res.text
 
+        if res.action == "delete_previous":
+            self._delete_previous_word(hwnd)
+            return ""
+        if not res.text:
+            # Команда могла убрать весь текст — вставлять нечего.
+            LOG.info("после команд нечего вставлять")
+            self._emit({"type": "state", "value": "idle"})
+            return ""
         self._deliver(res.text, hwnd, tr, res, audio_ms, total, clip=clip, title=title)
         return res.text
 
@@ -895,7 +972,8 @@ class DictationDaemon:
             text,
             mode=ui.get("insert_mode", "auto"),
             paste_delay_ms=int(ui.get("paste_delay_ms", 150)),
-            trailing_space=bool(ui.get("trailing_space", True)),
+            trailing_space=bool(ui.get("trailing_space", True)) and not text.endswith("\n"),
+            keep_newlines=bool(res.commands),
         )
         LOG.info(
             "%.1f с записи | распознано %.2f с | итого %.2f с | %s | %s",
@@ -910,9 +988,46 @@ class DictationDaemon:
             self._beep("error")
             self._emit({"type": "state", "value": "error", "detail": "не вставлено, текст в буфере"})
             return
+        self._last_insert = {
+            "hwnd": hwnd,
+            "content": text + (" " if (ui.get("trailing_space", True) and not text.endswith("\n")) else ""),
+            "ts": time.monotonic(),
+        }
         self._remember(clip, tr, text, inserted=True, audio_ms=audio_ms,
                        total=total, title=title)
         self._emit({"type": "state", "value": "done", "detail": f"{total:.1f} с"})
+
+    def _delete_previous_word(self, hwnd: int | None) -> bool:
+        """Команда «удали последнее слово»: стирает слово из прошлой вставки."""
+        last = self._last_insert
+        reason = ""
+        if last is None or hwnd is None or last.get("hwnd") != hwnd:
+            reason = "прошлая вставка была в другом окне или её не было"
+        elif time.monotonic() - float(last.get("ts") or 0.0) > LAST_INSERT_TTL_S:
+            reason = "прошлая вставка была слишком давно"
+        if reason:
+            LOG.warning("удалять нечего: %s", reason)
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "удалять нечего"})
+            return False
+        content = str(last.get("content") or "")
+        count = _erase_count(content)
+        if count <= 0:
+            LOG.warning("удалять нечего: в прошлой вставке нет слов")
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "удалять нечего"})
+            return False
+        ok = insert.send_backspaces(count)
+        if ok:
+            self._last_insert = {"hwnd": hwnd, "content": content[:-count],
+                                 "ts": time.monotonic()}
+            LOG.info("удалено последнее слово (%d символов Backspace)", count)
+            self._emit({"type": "state", "value": "done", "detail": "слово удалено"})
+        else:
+            LOG.warning("не удалось стереть слово: Backspace не прошёл")
+            self._beep("error")
+            self._emit({"type": "state", "value": "error", "detail": "не удалось удалить"})
+        return ok
 
     def _remember(self, clip, tr, text: str, *, inserted: bool, audio_ms: int,  # noqa: ANN001
                   total: float, title: str = "") -> None:

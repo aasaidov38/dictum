@@ -17,6 +17,7 @@ import ctypes
 import threading
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -32,6 +33,7 @@ KEYEVENTF_UNICODE = 0x0004
 VK_SHIFT = 0x10
 VK_CONTROL = 0x11
 VK_MENU = 0x12
+VK_BACK = 0x08
 VK_V = 0x56
 SW_RESTORE = 9
 SMTO_ABORTIFHUNG = 0x0002
@@ -76,6 +78,16 @@ kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
 kernel32.GlobalUnlock.restype = wintypes.BOOL
 kernel32.GlobalFree.argtypes = [wintypes.HANDLE]
 kernel32.GlobalFree.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CloseHandle.restype = wintypes.BOOL
+kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD),
+]
+kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 
 WM_PASTE = 0x0302
 WM_PASTE_TIMEOUT_MS = 500  # зависшее окно не должно держать рабочий поток
@@ -455,8 +467,50 @@ def foreground_window() -> tuple[int, str]:
     return int(hwnd), buf.value
 
 
+def process_name(hwnd: int) -> str:
+    """Имя процесса окна без пути, в нижнем регистре (например, code.exe).
+
+    Для окна процесса с повышенными правами OpenProcess не сработает —
+    вернём пустую строку, и профиль определится по заголовку.
+    """
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    try:
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if not pid.value:
+            return ""
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not handle:
+            return ""
+        try:
+            size = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return ""
+            return Path(buf.value).name.lower()
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:  # noqa: BLE001 - профиль приложения не должен ломать вставку
+        return ""
+
+
+def send_backspaces(count: int) -> bool:
+    """Стирает count символов Backspace'ом в активном окне."""
+    count = int(count)
+    if count <= 0:
+        return False
+    count = min(count, 400)
+    inputs: list[_INPUT] = []
+    for _ in range(count):
+        inputs.append(_key(VK_BACK))
+        inputs.append(_key(VK_BACK, up=True))
+    with inserting():
+        return _send_all(*inputs)
+
+
 def insert_text(text: str, *, mode: str = "auto", paste_delay_ms: int = 150,
-                restore_clipboard: bool = True, trailing_space: bool = False) -> bool:
+                restore_clipboard: bool = True, trailing_space: bool = False,
+                keep_newlines: bool = False) -> bool:
     """Вставляет текст в текущий фокус. Возвращает False, если ничего не отправилось.
 
     trailing_space дописывает один пробел после фразы: диктовку обычно
@@ -476,7 +530,12 @@ def insert_text(text: str, *, mode: str = "auto", paste_delay_ms: int = 150,
     режимов уходит на посимвольный ввод и буфер не трогает. При неудаче
     вставки через буфер (False) текст остаётся в буфере обмена.
     """
-    text = (text or "").replace("\r\n", "\n").strip()
+    text = (text or "").replace("\r\n", "\n")
+    if keep_newlines:
+        # Команды форматирования вставляют \n: срезаем только пробелы и табы.
+        text = text.strip(" \t\r")
+    else:
+        text = text.strip()
     if not text:
         return False
     if trailing_space:

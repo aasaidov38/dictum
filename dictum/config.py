@@ -95,7 +95,7 @@ DEFAULT_CONFIG: dict = {
     "version": 1,
     "providers": [],  # [{id,label,kind,base_url,model,proxy,ca_bundle,enabled}]
     "keys": {},  # {provider_id: "dpapi:..."}
-    "routing": {"cleanup": [], "structure": []},  # порядок id провайдеров
+    "routing": {"cleanup": [], "structure": [], "translate": []},  # порядок id провайдеров
     "cleanup": {
         "enabled": True,
         "max_calls_per_day": 300,
@@ -115,9 +115,19 @@ DEFAULT_CONFIG: dict = {
         # голые слова): auto — если текст без разметки и модель на месте; off — не применять.
         "punctuate": "auto",
         "per_app": {
+            "personal": {"style": "дружеский стиль, как в личном сообщении: короткие фразы, без канцелярита и списков"},
+            "work": {"style": "деловой стиль: чётко и по делу, без разговорных словечек"},
+            "email": {"style": "стиль письма: вежливо, законченными предложениями, без сокращений"},
             "terminal": {"style": "только пунктуация, без переписывания"},
             "code": {"style": "только пунктуация, без переписывания"},
         },
+    },
+    "translate": {
+        # Отдельная горячая клавиша: говорите по-русски — вставляется перевод.
+        # enabled выключает её, не стирая саму комбинацию.
+        "enabled": False,
+        "hotkey": "ctrl_r",
+        "target": "en",  # код языка-цели, см. dictum.languages
     },
     "stt": {
         "engine": "auto",  # auto — GigaAM, при сбое откат на Whisper; gigaam / whisper — без откатов
@@ -267,7 +277,7 @@ def add_provider(cfg: dict, preset_id: str, *, key: str = "", model: str = "") -
 
 
 def get_profile(cfg: dict, provider_id: str) -> Profile | None:
-    entry = next((p for p in cfg["providers"] if p["id"] == provider_id), None)
+    entry = next((p for p in cfg.get("providers", []) if p["id"] == provider_id), None)
     if not entry:
         return None
     try:
@@ -290,7 +300,7 @@ def chain(cfg: dict, purpose: str = "cleanup") -> list[Profile]:
     """Порядок провайдеров на попытку: сначала явная маршрутизация, потом все включённые."""
     order = list(cfg.get("routing", {}).get(purpose, []))
     if not order:
-        order = [p["id"] for p in cfg["providers"] if p.get("enabled", True)]
+        order = [p["id"] for p in cfg.get("providers", []) if p.get("enabled", True)]
     out: list[Profile] = []
     for pid in order:
         prof = get_profile(cfg, pid)

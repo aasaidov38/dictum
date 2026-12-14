@@ -8,6 +8,7 @@ import tkinter as tk
 from copy import deepcopy
 from tkinter import ttk
 
+from .. import languages
 from . import theme as T
 from .keys import MODIFIERS, capture_key, display_name, is_altgr_pair
 
@@ -76,6 +77,7 @@ class Settings:
         self.held = []
         self.pending = None
         self._last_press = 0.0
+        self._capture_is_translate = False
         self._mic_test = None
         self._words_dialog = None
         self.window = window = tk.Toplevel(root)
@@ -215,11 +217,15 @@ class Settings:
         self.punctuation = self._choice(box, 2, "Пунктуация", {
             "auto": "Авто", "off": "Выключено",
         }, cfg.get("cleanup", {}).get("punctuate", "auto"))
+        self.language = self._choice(box, 3, "Язык", languages.labels(),
+                                     languages.normalize(cfg.get("stt", {}).get("language", "ru"), "ru"))
+        self.language[0].combo.bind(
+            "<<ComboboxSelected>>", lambda e: self._update_engine_hint(), add="+")
 
         # Модель распознавания: в памяти держим только выбранную. «Авто» —
         # цепочка GigaAM -> Whisper, но и она загружает движки по одному.
         engine_row = tk.Frame(box, bg=T.CARD)
-        engine_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(p(10), 0))
+        engine_row.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(p(10), 0))
         theme.label(engine_row, "Модель распознавания").pack(anchor="w")
         self.engine = tk.StringVar(window, cfg.get("stt", {}).get("engine", "auto"))
         T.Segmented(engine_row, theme, self.engine, (
@@ -227,13 +233,10 @@ class Settings:
             ("gigaam", "GigaAM"),
             ("whisper", "Whisper"),
         ), inner_w).pack(anchor="w", pady=(p(6), 0))
-        theme.label(
-            box,
-            "В память попадает только выбранная модель. Авто — GigaAM, при сбое "
-            "Whisper. GigaAM точнее на русском, Whisper стартует легче: ему не "
-            "нужен torch.",
-            muted=True, wraplength=inner_w,
-        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(p(6), 0))
+        self._engine_hint = theme.label(box, "", muted=True, wraplength=inner_w)
+        self._engine_hint.grid(row=5, column=0, columnspan=2, sticky="w", pady=(p(6), 0))
+        self.engine.trace_add("write", lambda *a: self._update_engine_hint())
+        self._update_engine_hint()
 
         # --- Текст ---
         box = card("Текст")
@@ -270,6 +273,43 @@ class Settings:
         self.words_count = theme.label(words_row, "", muted=True)
         self.words_count.pack(side="left", padx=(p(10), 0))
         self._update_words_count()
+
+        # --- Перевод ---
+        box = card("Перевод")
+        tr_cfg = cfg.get("translate", {}) or {}
+        self.translate_on = tk.BooleanVar(window, bool(tr_cfg.get("enabled", False)))
+        line = tk.Frame(box, bg=T.CARD, cursor="hand2")
+        line.pack(fill="x", pady=p(2))
+        sw = T.Switch(line, theme, self.translate_on)
+        sw.pack(side="right")
+        name = theme.label(line, "Переводить по отдельной клавише", cursor="hand2")
+        name.pack(side="left", fill="x", expand=True)
+        name.bind("<Button-1>", lambda e, s=sw: s.toggle())
+        line.bind("<Button-1>", lambda e, s=sw: s.toggle())
+
+        lang_row = tk.Frame(box, bg=T.CARD)
+        lang_row.pack(fill="x", pady=(p(8), 0))
+        lang_row.columnconfigure(1, weight=1)
+        self.translate_lang = self._choice(
+            lang_row, 0, "Язык перевода", languages.labels(),
+            languages.normalize(tr_cfg.get("target")))
+        theme.label(box, "Клавиша перевода").pack(anchor="w", pady=(p(8), p(4)))
+        row = tk.Frame(box, bg=T.CARD)
+        row.pack(fill="x")
+        self.translate_hotkey = str(tr_cfg.get("hotkey") or "ctrl_r") or "ctrl_r"
+        self.translate_key_name = tk.StringVar(window, display_name(self.translate_hotkey))
+        self.translate_change = T.Button(
+            row, theme, "Изменить…", lambda: self._begin_capture(True), outline=True, bg=T.CARD)
+        self.translate_change.pack(side="right")
+        T.Chip(row, theme, self.translate_key_name,
+               inner_w - self.translate_change.w - p(10)).pack(side="left")
+        self.translate_hint = T.Hint(box, theme, wraplength=inner_w)
+        theme.label(
+            box,
+            "Говорите по-русски — вставится перевод. Нужен подключённый профиль LLM "
+            "с ключом; без него вставится исходный русский текст.",
+            muted=True, wraplength=inner_w,
+        ).pack(fill="x", pady=(p(6), 0))
 
         # --- Обновления ---
         self._upd_card = None
@@ -417,6 +457,18 @@ class Settings:
     def _mode_changed(self):
         self.mode_hint.configure(text=MODE_HINTS.get(self.mode.get(), ""))
 
+    def _update_engine_hint(self):
+        engine = self.engine.get()
+        combo, langs = self.language
+        lang = langs[combo.current()] if combo.current() >= 0 else "ru"
+        text = ("В память попадает только выбранная модель. Авто — GigaAM, при сбое "
+                "Whisper. GigaAM точнее на русском, Whisper стартует легче: ему не "
+                "нужен torch.")
+        if lang != "ru" and engine in ("auto", "gigaam"):
+            text = ("GigaAM понимает только русский: для другого языка выберите Whisper, "
+                    "иначе речь распознается неверно. " + text)
+        self._engine_hint.configure(text=text)
+
     def _choice(self, box, row, title, choices, selected):
         p = self.theme.p
         self.theme.label(box, title).grid(row=row, column=0, sticky="w", padx=(0, p(16)),
@@ -426,15 +478,22 @@ class Settings:
         select.grid(row=row, column=1, sticky="ew", pady=p(2))
         return select, list(choices)
 
-    def _begin_capture(self):
+    def _begin_capture(self, translate: bool = False):
+        self._capture_is_translate = bool(translate)
         self.actions.on_capture(True)
         self.capturing = True
-        self.change.set_enabled(False)
-        self.hint.configure(text="Нажмите клавишу или сочетание. Esc — отмена.")
+        self._capture_button().set_enabled(False)
+        self._capture_hint().configure(text="Нажмите клавишу или сочетание. Esc — отмена.")
         self.window.bind("<KeyPress>", self._press)
         self.window.bind("<KeyRelease>", self._release)
         self.window.bind("<FocusOut>", self._focus_out)
         self.window.focus_set()
+
+    def _capture_button(self):
+        return self.translate_change if self._capture_is_translate else self.change
+
+    def _capture_hint(self):
+        return self.translate_hint if self._capture_is_translate else self.hint
 
     def _focus_out(self, event):
         if event.widget is self.window:
@@ -484,13 +543,17 @@ class Settings:
         for binding in ("<KeyPress>", "<KeyRelease>", "<FocusOut>"):
             self.window.unbind(binding)
         if accept:
-            self.hotkey = self.pending
-            self.key_name.set(display_name(self.hotkey))
+            if self._capture_is_translate:
+                self.translate_hotkey = self.pending
+                self.translate_key_name.set(display_name(self.translate_hotkey))
+            else:
+                self.hotkey = self.pending
+                self.key_name.set(display_name(self.hotkey))
         self.pending = None
         self.held.clear()
         self._last_press = 0.0
-        self.change.set_enabled(True)
-        self.hint.configure(text="")
+        self._capture_button().set_enabled(True)
+        self._capture_hint().configure(text="")
         self.actions.on_capture(False)
 
     def _save(self):
@@ -512,6 +575,13 @@ class Settings:
         combo, modes = self.punctuation
         cfg.setdefault("cleanup", {})["punctuate"] = modes[combo.current()]
         cfg.setdefault("stt", {})["engine"] = self.engine.get()
+        combo, langs = self.language
+        cfg.setdefault("stt", {})["language"] = langs[combo.current()]
+        tr_cfg = cfg.setdefault("translate", {})
+        tr_cfg["enabled"] = bool(self.translate_on.get())
+        tr_cfg["hotkey"] = self.translate_hotkey
+        combo, langs = self.translate_lang
+        tr_cfg["target"] = langs[combo.current()]
         cleanup = cfg.setdefault("cleanup", {})
         for key, var in self.text_flags.items():
             cleanup[key] = bool(var.get())

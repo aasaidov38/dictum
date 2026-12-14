@@ -259,7 +259,7 @@ class Overlay:
             self.canvas.itemconfigure(bar, fill=self.accent if listening else "#35373f")
         self.canvas.itemconfigure(self.timer, text=f"{elapsed//60:02d}:{elapsed%60:02d}")
         label = {
-            "listening": "Esc — отмена",
+            "listening": self.detail or "Esc — отмена",
             "processing": "Распознаю" + "." * (1 + int(phase * 4) % 3),
             "done": "✓ Готово",
             "error": self.detail or "Ошибка",
